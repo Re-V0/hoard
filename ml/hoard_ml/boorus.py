@@ -5,32 +5,41 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Candidates for the feed: posts from Danbooru that the user does not have,
-found by the tags that are most typical of what they keep.
+"""Candidates for the feed: posts the user does not have, from the sites
+they chose (sources.py), found by the tags most typical of what they keep.
 
-Polite on purpose: one API request per second, a few previews per second,
-an honest User-Agent, and only the 360-pixel preview of each post, never
-the file itself.
+Polite on purpose: one API request per second and a few pictures per second
+for each site, an honest User-Agent, and only a small picture of each post -
+never the file itself, unless the user saves or copies it.
 """
 
+import io
 import json
 import math
+import re
 import time
 import urllib.parse
 import urllib.request
 from collections import Counter
 from pathlib import Path
 
+from PIL import Image
+
 from . import db as pindb
 from . import paths
+from . import sources as sites
 
 SITE = "Danbooru"
 BASE = "https://danbooru.donmai.us"
-USER_AGENT = "hoard/0.1 (personal prototype)"
-SKIPPED_EXTENSIONS = {"mp4", "webm", "zip", "swf"}
+USER_AGENT = "hoard/0.2 (personal prototype)"
+SKIPPED_EXTENSIONS = {"mp4", "webm", "zip", "swf", "mkv", "mov"}
+PREVIEW_SIZE = 360
+# How deep one search goes when the first pages hold nothing new.
+MAX_PAGES = 4
 
 # Tags on a large share of all posts describe nothing in particular.
 TOO_COMMON = 1_500_000
+_UNSAFE = re.compile(r'[\\/:*?"<>|\s]')
 
 
 class Polite:
@@ -49,17 +58,27 @@ class Polite:
 
 API = Polite(1.0)
 IMAGES = Polite(0.25)
+_per_host: dict[tuple[str, str], Polite] = {}
 
 
-def get(url: str, limiter: Polite) -> bytes:
+def limiter_for(url: str, kind: str) -> Polite:
+    """One API limiter and one picture limiter per host."""
+    key = (urllib.parse.urlparse(url).hostname or "", kind)
+    if key not in _per_host:
+        _per_host[key] = Polite(1.0 if kind == "api" else 0.25)
+    return _per_host[key]
+
+
+def get(url: str, limiter: Polite, headers: dict | None = None) -> bytes:
     limiter.wait()
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
     with urllib.request.urlopen(request, timeout=30) as response:
         return response.read()
 
 
 def tag_counts(names: list[str]) -> dict[str, int]:
-    """How many posts on the site carry each tag."""
+    """How many posts on Danbooru carry each tag. Danbooru stands in for
+    every site: tag names are mostly shared, and it is the largest."""
     counts = {}
     for start in range(0, len(names), 100):
         chunk = names[start:start + 100]
@@ -74,8 +93,12 @@ def distinctive_tags(kept_tags: list[list[str]], site_counts: dict[str, int], bl
                      limit: int, minimum: int = 2) -> list[str]:
     """Tags that are frequent in what the user keeps and rare on the site:
     count_kept * log(posts_on_site_total / posts_with_tag). A tag the site
-    does not know, or one on most of its posts, says nothing."""
+    does not know, or one on most of its posts, says nothing. Without any
+    counts (the site could not be asked) the most frequent tags are taken."""
     kept = Counter(t for tags in kept_tags for t in set(tags))
+    if not site_counts:
+        common = [t for t, c in kept.most_common() if c >= minimum and t.lower() not in blacklist]
+        return common[:limit]
     total = max(site_counts.values(), default=1) * 10
     scored = []
     for tag, count in kept.items():
@@ -87,49 +110,47 @@ def distinctive_tags(kept_tags: list[list[str]], site_counts: dict[str, int], bl
     return [tag for _, tag in scored[:limit]]
 
 
-def preview_url(post: dict) -> tuple[str, int, int] | None:
-    """The 360-pixel preview (address, width, height), or None."""
-    for variant in post.get("media_asset", {}).get("variants", []) or []:
-        if variant.get("type") == "360x360" and variant.get("url"):
-            return variant["url"], int(variant.get("width", 0)), int(variant.get("height", 0))
-    if post.get("preview_file_url"):
-        return post["preview_file_url"], 0, 0
-    return None
-
-
-def acceptable(post: dict, ratings: set[str], blacklist: set[str]) -> bool:
-    if post.get("is_deleted") or post.get("is_banned") or not post.get("id"):
+def acceptable(post: sites.Post, ratings: set[str], blacklist: set[str]) -> bool:
+    """A picture (not a video), not deleted, of an allowed rating - a site
+    that does not say a rating passes - and with no blacklisted tag."""
+    if not post.id or not post.preview_url or post.extra.get("deleted"):
         return False
-    if post.get("file_ext", "") in SKIPPED_EXTENSIONS:
+    if post.ext in SKIPPED_EXTENSIONS:
         return False
-    if post.get("rating") not in ratings:
+    if post.rating and post.rating not in ratings:
         return False
-    tags = set(post.get("tag_string", "").split())
-    return not (tags & blacklist)
+    return not ({t.lower() for t in post.tags} & blacklist)
 
 
-def search(tag: str, limit: int, page: int = 1) -> list[dict]:
-    query = urllib.parse.urlencode({"tags": tag, "limit": limit, "page": page})
-    return json.loads(get(f"{BASE}/posts.json?{query}", API))
+def file_stem(source: str, post_id: str) -> str:
+    return f"{_UNSAFE.sub('_', source)}_{_UNSAFE.sub('_', post_id)}"
 
 
-def save_preview(url: str, post_id: str) -> Path:
+def save_preview(url: str, source: str, post_id: str, headers: dict | None = None) -> tuple[Path, int, int]:
+    """The picture shown on the board: whatever small picture the site has,
+    scaled to fit 360 x 360 and kept as a JPEG. Returns it and its size."""
     target_dir = paths.thumb_dir()
     target_dir.mkdir(parents=True, exist_ok=True)
-    suffix = Path(urllib.parse.urlparse(url).path).suffix or ".jpg"
-    target = target_dir / f"danbooru_{post_id}{suffix}"
+    target = target_dir / f"{file_stem(source, post_id).lower()}.jpg"
     if not target.exists():
-        data = get(url, IMAGES)
-        partial = target.with_suffix(target.suffix + ".part")
-        partial.write_bytes(data)
+        data = get(url, limiter_for(url, "images"), headers)
+        with Image.open(io.BytesIO(data)) as image:
+            image.seek(0)
+            picture = image.convert("RGB")
+        picture.thumbnail((PREVIEW_SIZE, PREVIEW_SIZE), Image.Resampling.LANCZOS)
+        partial = target.with_suffix(".part")
+        picture.save(partial, "JPEG", quality=85)
         partial.rename(target)
-    return target
+    with Image.open(target) as image:
+        return target, image.width, image.height
 
 
-def fetch_candidates(db, queries: int, per_query: int, ratings: set[str], blacklist: set[str],
-                     log=print) -> int:
-    """Searches the site for the user's most typical tags and stores the
-    posts it finds, with their previews. Returns how many were added."""
+def fetch_candidates(db, queries: int, per_query: int, ratings: set[str], blacklist_for,
+                     chosen: list[sites.Source] | None = None, log=print, counts=None) -> int:
+    """Searches the chosen sites for the user's most typical tags and stores
+    the posts found, with their pictures. blacklist_for(name) gives a site's
+    blacklist. Returns how many were added."""
+    chosen = chosen if chosen is not None else [sites.find(SITE)]
     kept = db.execute(
         "SELECT tags FROM images WHERE kind = 'library' OR id IN (SELECT image_id FROM feedback WHERE verdict = 1)"
     ).fetchall()
@@ -138,31 +159,56 @@ def fetch_candidates(db, queries: int, per_query: int, ratings: set[str], blackl
     if not names:
         log("nothing kept has tags yet; import the library first")
         return 0
-    log(f"looking up {len(names)} tags on {SITE}")
-    tags = distinctive_tags(kept_tags, tag_counts(names), blacklist, queries)
-    log("searching for: " + ", ".join(tags))
+    if counts is None:
+        log(f"looking up {len(names)} tags on {SITE}")
+        try:
+            counts = tag_counts(names)
+        except OSError as error:
+            log(f"  {SITE} could not be asked ({error}); taking the most frequent tags")
+            counts = {}
 
-    known = {row[0] for row in db.execute("SELECT post_id FROM images WHERE source = ?", (SITE,))}
     added = 0
-    for tag in tags:
-        posts = search(tag, per_query)
-        for post in posts:
-            post_id = str(post.get("id"))
-            if post_id in known or not acceptable(post, ratings, blacklist):
-                continue
-            preview = preview_url(post)
-            if not preview:
-                continue
-            try:
-                thumb = save_preview(preview[0], post_id)
-            except OSError as error:
-                log(f"  preview of {post_id} failed: {error}")
-                continue
-            if pindb.add_image(db, kind="candidate", source=SITE, post_id=post_id, thumb_path=str(thumb),
-                               post_url=f"{BASE}/posts/{post_id}", width=preview[1], height=preview[2],
-                               tags=post.get("tag_string", ""), rating=post.get("rating", "")):
-                added += 1
-                known.add(post_id)
-        db.commit()
-        log(f"  {tag}: {len(posts)} found, {added} new so far")
+    for source in chosen:
+        if source.flavor != "python" and not source.supported:
+            log(f"{source.name}: HOARD cannot search {source.flavor} sites yet; skipped")
+            continue
+        blacklist = blacklist_for(source.name)
+        tags = distinctive_tags(kept_tags, counts, blacklist, queries)
+        log(f"{source.name}: searching for " + ", ".join(tags))
+        known = {row[0] for row in db.execute("SELECT post_id FROM images WHERE source = ?", (source.name,))}
+        headers = source.headers(USER_AGENT)
+
+        def fetch(url, extra_headers, source=source, headers=headers):
+            return get(url, limiter_for(url, "api"), {**headers, **extra_headers})
+
+        for tag in tags:
+            # Further pages while the first ones hold only what is known:
+            # "Find new" again finds new pictures, not the same ones.
+            new = found = 0
+            for page in range(1, MAX_PAGES + 1):
+                try:
+                    posts = sites.search(source, [tag], page, per_query, fetch)
+                except (OSError, ValueError, sites.SourceError) as error:
+                    log(f"  {tag}: {error}")
+                    break
+                found += len(posts)
+                for post in posts:
+                    if post.id in known or not acceptable(post, ratings, blacklist):
+                        continue
+                    try:
+                        thumb, width, height = save_preview(post.preview_url, source.name, post.id, headers)
+                    except (OSError, ValueError, Image.DecompressionBombError) as error:
+                        log(f"  picture of {post.id} failed: {error}")
+                        continue
+                    if pindb.add_image(db, kind="candidate", source=source.name, post_id=post.id,
+                                       thumb_path=str(thumb), post_url=post.post_url, width=width, height=height,
+                                       tags=" ".join(post.tags), rating=post.rating, file_url=post.file_url,
+                                       meta=post.meta()):
+                        added += 1
+                        new += 1
+                        known.add(post.id)
+                db.commit()
+                if new >= per_query // 2 or len(posts) < per_query:
+                    break
+            log(f"  {tag}: {found} found, {new} new")
     return added

@@ -21,11 +21,13 @@
 class QLabel;
 class QPlainTextEdit;
 class QProcess;
+class QPushButton;
 class QTimer;
 class QToolButton;
 
-// The window of HOARD: the board, what it shows ("for you", the library,
-// the liked ones, "more like this"), and the buttons that run the Python half.
+// The window of HOARD: the board, a page at a time, what it shows ("for
+// you", the library, the liked ones, "more like this"), and the buttons
+// that run the Python half.
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
@@ -34,13 +36,18 @@ public:
     // What the board shows; for the tests.
     enum class Mode { Feed, Library, Liked, Similar };
     Mode mode() const { return m_view.mode; }
+    int page() const { return m_view.page; }
+    int pageCount() const;
+    // Every picture of the view, on all its pages (indices into the store).
+    const QVector<int> &allItems() const { return m_allItems; }
     MasonryView *board() const { return m_board; }
     PinStore &store() { return m_store; }
+    static constexpr int kPageSize = 50;
 
     // What it takes to bring the board up to date: the library's import,
-    // with fetchCandidates new pictures from Danbooru, then vectors and
-    // training. Asks for a folder when there is no B.LAIR_QT library, and
-    // before downloading CLIP; empty when the user said no.
+    // with fetchCandidates new pictures from the chosen sites, then vectors
+    // and training. Asks for a folder when there is no library, and before
+    // downloading CLIP; empty when the user said no.
     QList<QStringList> plan(bool fetchCandidates);
     // The questions plan() asks, replaceable for the tests.
     std::function<QString()> askForFolder;
@@ -52,8 +59,18 @@ public:
     void act(int pinIndex, MasonryView::CardAction action);
     // Takes back the last "not for me", if it is recent.
     void undo();
-    // The picture on the clipboard: its pixels, its file and its address.
+    // The picture on the clipboard in full size: the file, or the original
+    // of a suggestion (fetched first).
     void copyPicture(int pinIndex);
+    // Puts a file on the clipboard: its pixels, the file and the address.
+    bool copyFile(const QString &path, const QString &address);
+
+    // A command of the Python half and what to do with its output.
+    struct Job {
+        QStringList arguments;
+        std::function<void(bool ok, const QString &output)> done;
+    };
+    void runJob(const Job &job);
 
 public slots:
     void showFeed();
@@ -61,14 +78,20 @@ public slots:
     void showLiked();
     void showSimilar(int pinIndex);
     void goBack();
-    // Reads the database again; keepPlace keeps the board where it was.
-    void reload(bool keepPlace = true);
+    void nextPage();
+    void previousPage();
+    // Works out the view again: a new order of suggestions.
+    void refresh();
+    // Reads the database again and keeps the board as it is: the same
+    // pictures in the same places, less those that are gone.
+    void reload();
     // Runs commands of `python3 -m hoard_ml` in a row, each one its
-    // arguments; while others run, they wait their turn.
+    // arguments; while others run, they wait their turn. The view is worked
+    // out again when they are done.
     void runPython(const QList<QStringList> &commands, bool showLog = true);
     void synchronize();
-    void chooseLibraryFolder();
-    void useBlairqtLibrary();
+    void editLibrary();
+    void editSites();
     void chooseSaveFolder();
     void showAbout();
 
@@ -76,16 +99,19 @@ private:
     struct View {
         Mode mode = Mode::Feed;
         int pin = -1; // for Similar
+        int page = 0;
     };
 
     void display(const View &view, bool remember);
+    void showPage(int page);
     void openMenu(int pinIndex, const QPoint &globalPos);
     void judge(int pinIndex, int verdict);
     void save(int pinIndex);
-    void runNextPython();
+    void runNext();
     void firstStart();
     void offerUndo(const QString &message);
     void chooseLanguage(const QString &code);
+    void buildMenu(QToolButton *button);
     QString describe(const Pin &pin) const;
 
     PinStore m_store;
@@ -95,12 +121,22 @@ private:
     QToolButton *m_backButton;
     QToolButton *m_undoButton;
     QTimer *m_undoTimer;
+    QWidget *m_pager;
+    QPushButton *m_previousButton;
+    QPushButton *m_nextButton;
+    QPushButton *m_moreButton;
+    QLabel *m_pageLabel;
     QPlainTextEdit *m_log;
     View m_view;
     QVector<View> m_history;
+    QVector<int> m_allItems;
+    QString m_emptyText;
     QSet<QString> m_blacklist;
     QProcess *m_python = nullptr;
-    QList<QStringList> m_pythonQueue;
+    QList<Job> m_queue;
+    QString m_output;
+    // Whether what ran since the queue was last empty changes the view.
+    bool m_refreshAfter = false;
     // The last "not for me": the picture's id and what it was before.
     qint64 m_undoId = 0;
     int m_undoVerdict = 0;

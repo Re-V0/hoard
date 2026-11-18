@@ -2,6 +2,49 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="pl" sourcelanguage="en">
     <context>
+        <name>LibraryDialog</name>
+        <message>
+            <source>B.LAIR_QT's library</source>
+            <translation>biblioteka B.LAIR_QT</translation>
+        </message>
+        <message>
+            <source>Library</source>
+            <translation>Biblioteka</translation>
+        </message>
+        <message>
+            <source>HOARD learns your taste from these pictures. Files are only read; a picture left out is forgotten by HOARD, never deleted.</source>
+            <translation>HOARD uczy się twojego gustu na tych obrazach. Pliki są tylko czytane; pominięty obraz HOARD zapomina, nigdy go nie usuwa.</translation>
+        </message>
+        <message>
+            <source>B.LAIR_QT's library is not there</source>
+            <translation>Nie ma biblioteki B.LAIR_QT</translation>
+        </message>
+        <message>
+            <source>Folders</source>
+            <translation>Foldery</translation>
+        </message>
+        <message>
+            <source>Pictures in these folders and their subfolders.</source>
+            <translation>Obrazy w tych folderach i ich podfolderach.</translation>
+        </message>
+        <message>
+            <source>Left out</source>
+            <translation>Pominięte</translation>
+        </message>
+        <message>
+            <source>Folders skipped everywhere, B.LAIR_QT's library included - for example one another program downloads into.</source>
+            <translation>Foldery pomijane wszędzie, także w bibliotece B.LAIR_QT - na przykład taki, do którego pobiera inny program.</translation>
+        </message>
+        <message>
+            <source>Add…</source>
+            <translation>Dodaj…</translation>
+        </message>
+        <message>
+            <source>Remove</source>
+            <translation>Usuń</translation>
+        </message>
+    </context>
+    <context>
         <name>MainWindow</name>
         <message>
             <source>&lt;p&gt;The likeness of pictures comes from &lt;b&gt;CLIP ViT-B/32&lt;/b&gt; by OpenAI. CLIP's code and weights are under the MIT licence; HOARD does not contain them: it downloads the weights (338 MB) from OpenAI's server on first use and checks their SHA-256.&lt;/p&gt;&lt;p&gt;According to its &lt;a href="https://github.com/openai/CLIP/blob/main/model-card.md"&gt;model card&lt;/a&gt;, CLIP is a research model: OpenAI does not recommend deploying it in products, and rules out facial recognition and surveillance always. These are recommendations, not terms of the licence. It was tested mostly on photographs, not drawings, so it can be wrong. HOARD uses it only locally, to compare your pictures.&lt;/p&gt;</source>
@@ -32,10 +75,6 @@
             <translation>Pobierz nowe</translation>
         </message>
         <message>
-            <source>Adds what is new in the library, searches Danbooru for your most typical tags, makes the vectors and trains the model again</source>
-            <translation>Dodaje nowe obrazy z biblioteki, szuka na Danbooru po twoich najbardziej charakterystycznych tagach, liczy wektory i uczy model od nowa</translation>
-        </message>
-        <message>
             <source>Learn again</source>
             <translation>Ucz ponownie</translation>
         </message>
@@ -58,14 +97,6 @@
         <message>
             <source>Synchronise with the library</source>
             <translation>Synchronizuj z biblioteką</translation>
-        </message>
-        <message>
-            <source>Library folder…</source>
-            <translation>Folder biblioteki…</translation>
-        </message>
-        <message>
-            <source>Use B.LAIR_QT's library</source>
-            <translation>Używaj biblioteki B.LAIR_QT</translation>
         </message>
         <message>
             <source>Folder for saved pictures…</source>
@@ -120,10 +151,6 @@ Wskaż folder z obrazami, które lubisz: HOARD nauczy się na nich twojego gustu
             <translation>Nie można otworzyć bazy %1: %2</translation>
         </message>
         <message>
-            <source>Without a library there is nothing to learn from - choose a folder in the menu.</source>
-            <translation>Bez biblioteki nie ma czego się uczyć - wskaż folder w menu.</translation>
-        </message>
-        <message>
             <source>Without the CLIP model pictures have no vectors - there is nothing to compare.</source>
             <translation>Bez modelu CLIP obrazy nie mają wektorów - nie ma czego porównywać.</translation>
         </message>
@@ -138,14 +165,6 @@ Wskaż folder z obrazami, które lubisz: HOARD nauczy się na nich twojego gustu
         <message>
             <source>The language changes when HOARD starts again. Restart it now?</source>
             <translation>Język zmieni się po ponownym uruchomieniu HOARD. Uruchomić teraz?</translation>
-        </message>
-        <message>
-            <source>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;A board of pictures that learns your taste from your B.LAIR_QT library and finds more like them on Danbooru.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</source>
-            <translation>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;Tablica obrazów, która uczy się gustu z twojej biblioteki B.LAIR_QT i podsuwa podobne z Danbooru.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</translation>
-        </message>
-        <message>
-            <source>&lt;p&gt;The suggestions are previews from Danbooru; the pictures belong to their artists. HOARD adds the pictures you save to B.LAIR_QT's library and otherwise only reads it. Full licence notes: NOTICE.md.&lt;/p&gt;&lt;p&gt;Library: %1&lt;br&gt;Saved pictures go to: %2&lt;/p&gt;</source>
-            <translation>&lt;p&gt;Propozycje to podglądy z Danbooru; prawa do obrazów mają ich autorzy. Zapisane obrazy HOARD dopisuje do biblioteki B.LAIR_QT, poza tym tylko ją czyta. Pełne informacje o licencjach: NOTICE.md.&lt;/p&gt;&lt;p&gt;Biblioteka: %1&lt;br&gt;Zapisane obrazy trafiają do: %2&lt;/p&gt;</translation>
         </message>
         <message>
             <source>Nothing to show yet.
@@ -171,14 +190,6 @@ Kliknij „Pobierz nowe”, żeby znaleźć obrazy podobne do twojej biblioteki.
                 <numerusform>%n propozycji; model gustu jeszcze nie wytrenowany</numerusform>
             </translation>
         </message>
-        <message>
-            <source>The library is empty.
-
-HOARD takes pictures from B.LAIR_QT's library, and without it from a folder you choose in the menu.</source>
-            <translation>Biblioteka jest pusta.
-
-HOARD bierze obrazy z biblioteki B.LAIR_QT, a bez niej z folderu, który wskażesz w menu.</translation>
-        </message>
         <message numerus="yes">
             <source>%n picture(s)</source>
             <translation>
@@ -202,6 +213,82 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT, a bez niej z folderu, który wskaże
         <message>
             <source>Like: %1</source>
             <translation>Podobne do: %1</translation>
+        </message>
+        <message>
+            <source>Adds what is new in the library, searches the chosen sites for your most typical tags, makes the vectors and trains the model again</source>
+            <translation>Dodaje nowe obrazy z biblioteki, szuka na wybranych stronach po twoich najbardziej charakterystycznych tagach, liczy wektory i uczy model od nowa</translation>
+        </message>
+        <message>
+            <source>Refresh</source>
+            <translation>Odśwież</translation>
+        </message>
+        <message>
+            <source>A new order of suggestions (F5)</source>
+            <translation>Nowa kolejność propozycji (F5)</translation>
+        </message>
+        <message>
+            <source>‹ Previous</source>
+            <translation>‹ Poprzednia</translation>
+        </message>
+        <message>
+            <source>Next ›</source>
+            <translation>Następna ›</translation>
+        </message>
+        <message>
+            <source>Find more</source>
+            <translation>Znajdź więcej</translation>
+        </message>
+        <message>
+            <source>The end of the suggestions: look for new ones on the chosen sites</source>
+            <translation>Koniec propozycji: poszukaj nowych na wybranych stronach</translation>
+        </message>
+        <message>
+            <source>Library…</source>
+            <translation>Biblioteka…</translation>
+        </message>
+        <message>
+            <source>Sites…</source>
+            <translation>Strony…</translation>
+        </message>
+        <message>
+            <source>Theme</source>
+            <translation>Motyw</translation>
+        </message>
+        <message>
+            <source>As B.LAIR_QT</source>
+            <translation>Jak w B.LAIR_QT</translation>
+        </message>
+        <message>
+            <source>Without a library there is nothing to learn from - choose one in the menu.</source>
+            <translation>Bez biblioteki nie ma czego się uczyć - wybierz ją w menu.</translation>
+        </message>
+        <message>
+            <source>No site chosen: “Find new” only reads the library.</source>
+            <translation>Nie wybrano strony: „Pobierz nowe” tylko czyta bibliotekę.</translation>
+        </message>
+        <message>
+            <source>Suggestions from: %1</source>
+            <translation>Propozycje z: %1</translation>
+        </message>
+        <message>
+            <source>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;A board of pictures that learns your taste from your B.LAIR_QT library and finds more like them on booru sites.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</source>
+            <translation>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;Tablica obrazów, która uczy się twojego gustu z biblioteki B.LAIR_QT i znajduje podobne na stronach booru.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>&lt;p&gt;The suggestions are previews from the sites; the pictures belong to their artists. HOARD adds the pictures you save to B.LAIR_QT's library and otherwise only reads it. Full licence notes: NOTICE.md.&lt;/p&gt;&lt;p&gt;Library: %1&lt;br&gt;Saved pictures go to: %2&lt;br&gt;Suggestions from: %3&lt;/p&gt;</source>
+            <translation>&lt;p&gt;Propozycje to podglądy ze stron; prawa do obrazów mają ich autorzy. Zapisane obrazy HOARD dopisuje do biblioteki B.LAIR_QT, poza tym tylko ją czyta. Pełne informacje o licencjach: NOTICE.md.&lt;/p&gt;&lt;p&gt;Biblioteka: %1&lt;br&gt;Zapisane obrazy trafiają do: %2&lt;br&gt;Propozycje z: %3&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>The library is empty.
+
+HOARD takes pictures from B.LAIR_QT's library and the folders you choose in ☰ → Library.</source>
+            <translation>Biblioteka jest pusta.
+
+HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Biblioteka.</translation>
+        </message>
+        <message>
+            <source>Page %1 of %2</source>
+            <translation>Strona %1 z %2</translation>
         </message>
         <message>
             <source>First the picture you clicked, then the most alike</source>
@@ -232,6 +319,10 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT, a bez niej z folderu, który wskaże
             <translation>Wróciło.</translation>
         </message>
         <message>
+            <source>Saved %1 to the library.</source>
+            <translation>Zapisano %1 do biblioteki.</translation>
+        </message>
+        <message>
             <source>Saving %1 into %2…</source>
             <translation>Zapisuję %1 do %2…</translation>
         </message>
@@ -240,56 +331,20 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT, a bez niej z folderu, który wskaże
             <translation>Nie można odczytać %1</translation>
         </message>
         <message>
-            <source>Copied the preview (%1 × %2); “Save to the library” gets the original</source>
-            <translation>Skopiowano podgląd (%1 × %2); oryginał da „Zapisz do biblioteki”</translation>
-        </message>
-        <message>
             <source>Copied the picture (%1 × %2)</source>
             <translation>Skopiowano obraz (%1 × %2)</translation>
         </message>
         <message>
+            <source>Fetching the original of %1…</source>
+            <translation>Pobieram oryginał %1…</translation>
+        </message>
+        <message>
+            <source>Could not fetch the original - details in the ML log.</source>
+            <translation>Nie udało się pobrać oryginału - szczegóły w logu ML.</translation>
+        </message>
+        <message>
             <source>Like</source>
-            <translation>Lubię to</translation>
-        </message>
-        <message>
-            <source>Not for me</source>
-            <translation>Nie dla mnie</translation>
-        </message>
-        <message>
-            <source>Take back the verdict</source>
-            <translation>Cofnij ocenę</translation>
-        </message>
-        <message>
-            <source>More like this</source>
-            <translation>Więcej takich</translation>
-        </message>
-        <message>
-            <source>Save to the library</source>
-            <translation>Zapisz do biblioteki</translation>
-        </message>
-        <message>
-            <source>Copy the picture</source>
-            <translation>Kopiuj obraz</translation>
-        </message>
-        <message>
-            <source>Copy the post's address</source>
-            <translation>Kopiuj adres posta</translation>
-        </message>
-        <message>
-            <source>Copy the file's path</source>
-            <translation>Kopiuj ścieżkę pliku</translation>
-        </message>
-        <message>
-            <source>Open the post in the browser</source>
-            <translation>Otwórz post w przeglądarce</translation>
-        </message>
-        <message>
-            <source>Open the file</source>
-            <translation>Otwórz plik</translation>
-        </message>
-        <message>
-            <source>Show in the folder</source>
-            <translation>Pokaż w folderze</translation>
+            <translation>Lubię</translation>
         </message>
         <message>
             <source>python3 could not be started: %1</source>
@@ -300,12 +355,60 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT, a bez niej z folderu, który wskaże
             <translation>Zapis nie powiódł się - szczegóły w logu ML.</translation>
         </message>
         <message>
-            <source>“%1” failed - details in the ML log.</source>
-            <translation>„%1” nie powiodło się - szczegóły w logu ML.</translation>
+            <source>Unlike</source>
+            <translation>Nie lubię</translation>
         </message>
         <message>
-            <source>Saved to the library.</source>
-            <translation>Zapisano do biblioteki.</translation>
+            <source>Show again</source>
+            <translation>Pokaż znowu</translation>
+        </message>
+        <message>
+            <source>Hide</source>
+            <translation>Ukryj</translation>
+        </message>
+        <message>
+            <source>Similar</source>
+            <translation>Podobne</translation>
+        </message>
+        <message>
+            <source>Save</source>
+            <translation>Zapisz</translation>
+        </message>
+        <message>
+            <source>Copy</source>
+            <translation>Kopiuj</translation>
+        </message>
+        <message>
+            <source>Copy link</source>
+            <translation>Kopiuj link</translation>
+        </message>
+        <message>
+            <source>Copy path</source>
+            <translation>Kopiuj ścieżkę</translation>
+        </message>
+        <message>
+            <source>Open post</source>
+            <translation>Otwórz post</translation>
+        </message>
+        <message>
+            <source>Open file</source>
+            <translation>Otwórz plik</translation>
+        </message>
+        <message>
+            <source>Open folder</source>
+            <translation>Otwórz folder</translation>
+        </message>
+        <message>
+            <source>Leave out this folder</source>
+            <translation>Pomiń ten folder</translation>
+        </message>
+        <message>
+            <source>Leave %1 out of the library? HOARD forgets its pictures; the files stay.</source>
+            <translation>Pominąć %1 w bibliotece? HOARD zapomni jego obrazy; pliki zostaną.</translation>
+        </message>
+        <message>
+            <source>“%1” failed - details in the ML log.</source>
+            <translation>„%1” nie powiodło się - szczegóły w logu ML.</translation>
         </message>
         <message>
             <source>Done.</source>
@@ -319,24 +422,24 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT, a bez niej z folderu, który wskaże
     <context>
         <name>MasonryView</name>
         <message>
-            <source>Liked - click to take it back (L)</source>
-            <translation>Polubione - kliknij, żeby cofnąć (L)</translation>
-        </message>
-        <message>
             <source>Like (L)</source>
-            <translation>Lubię to (L)</translation>
-        </message>
-        <message>
-            <source>Not for me (X)</source>
-            <translation>Nie dla mnie (X)</translation>
+            <translation>Lubię (L)</translation>
         </message>
         <message>
             <source>Save to the library (S)</source>
             <translation>Zapisz do biblioteki (S)</translation>
         </message>
         <message>
-            <source>Copy the picture (Ctrl+C)</source>
-            <translation>Kopiuj obraz (Ctrl+C)</translation>
+            <source>Unlike (L)</source>
+            <translation>Nie lubię (L)</translation>
+        </message>
+        <message>
+            <source>Hide (X)</source>
+            <translation>Ukryj (X)</translation>
+        </message>
+        <message>
+            <source>Copy in full size (Ctrl+C)</source>
+            <translation>Kopiuj w pełnym rozmiarze (Ctrl+C)</translation>
         </message>
         <message>
             <source>More like this</source>
@@ -358,12 +461,83 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT, a bez niej z folderu, który wskaże
             <translation>biblioteka B.LAIR_QT</translation>
         </message>
         <message>
-            <source>the folder %1</source>
-            <translation>folder %1</translation>
+            <source> (without %1)</source>
+            <translation> (bez %1)</translation>
         </message>
         <message>
             <source>no library</source>
             <translation>brak biblioteki</translation>
+        </message>
+    </context>
+    <context>
+        <name>SitesDialog</name>
+        <message>
+            <source>Sites</source>
+            <translation>Strony</translation>
+        </message>
+        <message>
+            <source>Suggestions come from the ticked sites. The list is B.LAIR_QT's: its sites and plugins work here too; sites added here are HOARD's own.</source>
+            <translation>Propozycje pochodzą z zaznaczonych stron. Lista jest z B.LAIR_QT: jego strony i pluginy działają też tutaj; strony dodane tutaj należą do HOARD.</translation>
+        </message>
+        <message>
+            <source>Site</source>
+            <translation>Strona</translation>
+        </message>
+        <message>
+            <source>Engine</source>
+            <translation>Silnik</translation>
+        </message>
+        <message>
+            <source>From</source>
+            <translation>Skąd</translation>
+        </message>
+        <message>
+            <source>Add a site…</source>
+            <translation>Dodaj stronę…</translation>
+        </message>
+        <message>
+            <source>Remove</source>
+            <translation>Usuń</translation>
+        </message>
+        <message>
+            <source>HOARD cannot search %1 sites yet</source>
+            <translation>HOARD nie umie jeszcze przeszukiwać stron typu %1</translation>
+        </message>
+        <message>
+            <source>Add a site</source>
+            <translation>Dodaj stronę</translation>
+        </message>
+        <message>
+            <source>Python plugin (as in B.LAIR_QT)</source>
+            <translation>Plugin Pythona (jak w B.LAIR_QT)</translation>
+        </message>
+        <message>
+            <source>Choose…</source>
+            <translation>Wybierz…</translation>
+        </message>
+        <message>
+            <source>Name</source>
+            <translation>Nazwa</translation>
+        </message>
+        <message>
+            <source>Address</source>
+            <translation>Adres</translation>
+        </message>
+        <message>
+            <source>Plugin</source>
+            <translation>Plugin</translation>
+        </message>
+        <message>
+            <source>Python (*.py)</source>
+            <translation>Python (*.py)</translation>
+        </message>
+        <message>
+            <source>A site needs a name, an http(s) address and, for a plugin, its .py file.</source>
+            <translation>Strona potrzebuje nazwy, adresu http(s), a plugin także pliku .py.</translation>
+        </message>
+        <message>
+            <source>Could not write %1</source>
+            <translation>Nie można zapisać %1</translation>
         </message>
     </context>
 </TS>

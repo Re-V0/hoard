@@ -23,39 +23,60 @@ Two halves that share one SQLite file:
 
 ## Using it
 
-Point at a picture and its buttons show: **♥** like (again: take it back),
-**✕** not for me (with **Undo** in the status bar for a few seconds),
-**⤓** save to the library, **⧉** copy the picture. The keys do the same
-for the picture under the mouse: `L`, `X`, `S`, `Ctrl+C`; `Ctrl+Z` undoes.
-A click anywhere else on the picture shows more like it. The right-click
-menu also copies the post's address or the file's path and opens either.
+Point at a picture and its buttons show: **♥** like (again: unlike),
+**✕** hide (with **Undo** in the status bar for a few seconds), **⤓** save
+to the library, **⧉** copy in full size - a suggestion's original is
+fetched first. The keys do the same for the picture under the mouse: `L`,
+`X`, `S`, `Ctrl+C`; `Ctrl+Z` undoes. A click anywhere else on the picture
+shows similar ones. The right-click menu also copies the post's link or the
+file's path, opens either, and can leave a picture's folder out of the
+library.
 
-The interface is in English and Polish; it follows the system, or the
-choice under ☰ → Language.
+The board shows 50 pictures a page (`Ctrl+PgUp` / `Ctrl+PgDn`); at the end
+of the suggestions **Find more** looks for new ones. Saving or copying
+leaves the board as it is - a saved picture stays in its place, marked
+"yours" - until **Refresh** (`F5`) or another view works it out again.
+
+Under ☰: the library and the sites (below), the theme - the system's,
+B.LAIR_QT's own, or one of B.LAIR_QT's twenty - and the language: English,
+Polish, German, Danish or Russian, as the system, as B.LAIR_QT, or chosen.
 
 ## Where the pictures come from, where they go
 
-B.LAIR_QT's library (`~/.local/share/blairqt/blairqt/library.sqlite3`) is the
-default. When there is none, HOARD asks for a folder of pictures on its
-first start and remembers it in `~/.config/hoard/hoard.conf`; the menu (☰)
-can point to another folder or go back to B.LAIR_QT.
+**The library** (☰ → Library) is B.LAIR_QT's library
+(`~/.local/share/blairqt/blairqt/library.sqlite3`), any folders, or both,
+minus folders left out - one another program downloads into, say. A
+picture left out is forgotten by HOARD; no file is ever deleted. Without
+B.LAIR_QT, HOARD asks for a folder on its first start. The choice is kept in
+`~/.config/hoard/hoard.conf`.
 
-The two stay in step both ways:
+**The sites** (☰ → Sites) are B.LAIR_QT's: its built-in list (the same
+`sources.json`), the sites added in B.LAIR_QT (its `custom_sources.json`,
+only read) and HOARD's own (`~/.config/hoard/custom_sources.json`, same
+format). Suggestions come from the ticked ones - Danbooru until chosen.
+HOARD speaks the danbooru, gelbooru, moebooru, e621 and philomena engines
+and **B.LAIR_QT's Python plugins** (`build_search_request` /
+`parse_response`), so a plugin written for one works in both. Scraped
+(gelbooru-html), Shimmie and Szurubooru sites are listed but not searched
+yet. Each site is asked at most once a second; tag rarity comes from
+Danbooru's counts, which stand in for every site.
+
+The two programs stay in step both ways:
 
 - **B.LAIR_QT → HOARD.** Every start, "Synchronise" and "Find new" import
-  what B.LAIR_QT downloaded since, and forget pictures whose files are gone.
+  what B.LAIR_QT downloaded since and forget pictures whose files are gone.
   A suggestion B.LAIR_QT has downloaded in the meantime becomes part of the
   library.
-- **HOARD → B.LAIR_QT.** "Save to the library" downloads the original into
-  B.LAIR_QT's download folder (from its settings) or a folder chosen under
-  ☰, named as B.LAIR_QT names files (`Danbooru_123.jpg`), and adds the post
-  and its tags to B.LAIR_QT's database exactly as B.LAIR_QT does, in one
+- **HOARD → B.LAIR_QT.** "Save" downloads the original into B.LAIR_QT's
+  download folder (from its settings) or a folder chosen under ☰, named as
+  B.LAIR_QT names files (`Safebooru_123.jpg`), and adds the post and its
+  tags to B.LAIR_QT's database exactly as B.LAIR_QT does, in one
   transaction. B.LAIR_QT shows it at its next library search. HOARD writes
   only into the schema version it knows (2), and a post B.LAIR_QT already
   has is not downloaded twice.
 
-Without B.LAIR_QT, saved pictures go to the chosen folder, the library
-folder, or `~/Pictures/HOARD`.
+Without B.LAIR_QT, saved pictures go to the chosen folder, the first
+library folder, or `~/Pictures/HOARD`.
 
 Before CLIP's weights are downloaded the window says what they are and
 whose, and asks; see [Models and licences](#models-and-licences).
@@ -77,15 +98,17 @@ again** only trains. The same by hand, from `ml/`:
 ```bash
 python3 -m hoard_ml import-library     # B.LAIR_QT's library, read only
 python3 -m hoard_ml fetch-model        # CLIP ViT-B/32, 338 MB, once
-python3 -m hoard_ml fetch              # candidates from Danbooru
+python3 -m hoard_ml fetch --source Danbooru --source Safebooru
+python3 -m hoard_ml sources            # the sites it knows
 python3 -m hoard_ml embed
 python3 -m hoard_ml train
 python3 -m hoard_ml save ID --folder DIR   # an original into the library
 ```
 
-`import-library --folder DIR` takes any folder of pictures instead, and
-`--blairqt DB` a B.LAIR_QT library somewhere else; without either and with
-no B.LAIR_QT it exits with code 2.
+`import-library` takes `--blairqt DB` or `--no-blairqt`, any number of
+`--folder DIR` and `--exclude DIR`; without a library it exits with code 2.
+`original ID` fetches a suggestion's full-size file into the cache, where
+`save` later finds it.
 
 `cmake --install build` puts HOARD where a desktop finds it, under the app
 ID `io.gitlab.re_v0.Hoard`: the binary, the `.desktop` file, the AppStream
@@ -93,8 +116,8 @@ metainfo, the icons (full colour and symbolic) and the Python half in
 `share/hoard`. On Arch, `makepkg -si` next to the PKGBUILD packages the
 working tree and installs it.
 
-Translations: English is in the code; `app/translations/hoard_pl.ts` holds
-Polish and `hoard_en.ts` only the English plurals.
+Translations: English is in the code; `app/translations/hoard_{pl,de,da,ru}.ts`
+hold the others and `hoard_en.ts` only the English plurals.
 `cmake --build build -t update_translations` refreshes them from the code.
 
 `embed --again` makes every vector anew, not only the missing ones: needed
@@ -128,8 +151,8 @@ previews (anything from before this was noted here).
 ## Data
 
 - Database: `~/.local/share/hoard/hoard.sqlite3` (`HOARD_DB` overrides)
-- Model and previews: `~/.cache/hoard/` (`HOARD_CACHE` overrides)
-- Settings: `~/.config/hoard/hoard.conf`
+- Model, previews and fetched originals: `~/.cache/hoard/` (`HOARD_CACHE` overrides)
+- Settings and HOARD's own sites: `~/.config/hoard/`
 - B.LAIR_QT's settings are only read; its library database is written only
   by "Save to the library".
 

@@ -1,0 +1,539 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="da" sourcelanguage="en">
+    <context>
+        <name>LibraryDialog</name>
+        <message>
+            <source>B.LAIR_QT's library</source>
+            <translation>B.LAIR_QTs bibliotek</translation>
+        </message>
+        <message>
+            <source>Library</source>
+            <translation>Bibliotek</translation>
+        </message>
+        <message>
+            <source>HOARD learns your taste from these pictures. Files are only read; a picture left out is forgotten by HOARD, never deleted.</source>
+            <translation>HOARD lærer din smag af disse billeder. Filerne bliver kun læst; et udeladt billede glemmer HOARD, det slettes aldrig.</translation>
+        </message>
+        <message>
+            <source>B.LAIR_QT's library is not there</source>
+            <translation>B.LAIR_QTs bibliotek findes ikke</translation>
+        </message>
+        <message>
+            <source>Folders</source>
+            <translation>Mapper</translation>
+        </message>
+        <message>
+            <source>Pictures in these folders and their subfolders.</source>
+            <translation>Billeder i disse mapper og deres undermapper.</translation>
+        </message>
+        <message>
+            <source>Left out</source>
+            <translation>Udeladt</translation>
+        </message>
+        <message>
+            <source>Folders skipped everywhere, B.LAIR_QT's library included - for example one another program downloads into.</source>
+            <translation>Mapper, der springes over overalt, også i B.LAIR_QTs bibliotek - for eksempel en, som et andet program henter til.</translation>
+        </message>
+        <message>
+            <source>Add…</source>
+            <translation>Tilføj…</translation>
+        </message>
+        <message>
+            <source>Remove</source>
+            <translation>Fjern</translation>
+        </message>
+    </context>
+    <context>
+        <name>MainWindow</name>
+        <message>
+            <source>&lt;p&gt;The likeness of pictures comes from &lt;b&gt;CLIP ViT-B/32&lt;/b&gt; by OpenAI. CLIP's code and weights are under the MIT licence; HOARD does not contain them: it downloads the weights (338 MB) from OpenAI's server on first use and checks their SHA-256.&lt;/p&gt;&lt;p&gt;According to its &lt;a href="https://github.com/openai/CLIP/blob/main/model-card.md"&gt;model card&lt;/a&gt;, CLIP is a research model: OpenAI does not recommend deploying it in products, and rules out facial recognition and surveillance always. These are recommendations, not terms of the licence. It was tested mostly on photographs, not drawings, so it can be wrong. HOARD uses it only locally, to compare your pictures.&lt;/p&gt;</source>
+            <translation>&lt;p&gt;Billedernes lighed beregnes af &lt;b&gt;CLIP ViT-B/32&lt;/b&gt; fra OpenAI. CLIPs kode og vægte er under MIT-licensen; HOARD indeholder dem ikke: vægtene (338 MB) hentes fra OpenAIs server første gang og kontrolleres med SHA-256.&lt;/p&gt;&lt;p&gt;Ifølge dets &lt;a href="https://github.com/openai/CLIP/blob/main/model-card.md"&gt;modelkort&lt;/a&gt; er CLIP en forskningsmodel: OpenAI fraråder at bruge den i produkter og udelukker altid ansigtsgenkendelse og overvågning. Det er anbefalinger, ikke licensvilkår. Den er mest testet på fotos, ikke tegninger, så den kan tage fejl. HOARD bruger den kun lokalt til at sammenligne dine billeder.&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>View</source>
+            <translation>Visning</translation>
+        </message>
+        <message>
+            <source>← Back</source>
+            <translation>← Tilbage</translation>
+        </message>
+        <message>
+            <source>For you</source>
+            <translation>Til dig</translation>
+        </message>
+        <message>
+            <source>Library</source>
+            <translation>Bibliotek</translation>
+        </message>
+        <message>
+            <source>Liked</source>
+            <translation>Synes godt om</translation>
+        </message>
+        <message>
+            <source>Find new</source>
+            <translation>Find nye</translation>
+        </message>
+        <message>
+            <source>Adds what is new in the library, searches the chosen sites for your most typical tags, makes the vectors and trains the model again</source>
+            <translation>Tilføjer det nye fra biblioteket, søger på de valgte sider efter dine mest typiske tags, beregner vektorerne og træner modellen igen</translation>
+        </message>
+        <message>
+            <source>Learn again</source>
+            <translation>Lær igen</translation>
+        </message>
+        <message>
+            <source>Trains the taste model on what you keep, like and turn down</source>
+            <translation>Træner smagsmodellen på det, du har, kan lide og afviser</translation>
+        </message>
+        <message>
+            <source>Refresh</source>
+            <translation>Opdater</translation>
+        </message>
+        <message>
+            <source>A new order of suggestions (F5)</source>
+            <translation>En ny rækkefølge af forslag (F5)</translation>
+        </message>
+        <message>
+            <source>‹ Previous</source>
+            <translation>‹ Forrige</translation>
+        </message>
+        <message>
+            <source>Next ›</source>
+            <translation>Næste ›</translation>
+        </message>
+        <message>
+            <source>Find more</source>
+            <translation>Find flere</translation>
+        </message>
+        <message>
+            <source>The end of the suggestions: look for new ones on the chosen sites</source>
+            <translation>Slut på forslagene: søg efter nye på de valgte sider</translation>
+        </message>
+        <message>
+            <source>ML log</source>
+            <translation>ML-log</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>Fortryd</translation>
+        </message>
+        <message>
+            <source>Where are your pictures?</source>
+            <translation>Hvor er dine billeder?</translation>
+        </message>
+        <message>
+            <source>There is no B.LAIR_QT library (%1).
+
+Point to a folder of pictures you like: HOARD will learn your taste from them. The files are only read.</source>
+            <translation>Der er intet B.LAIR_QT-bibliotek (%1).
+
+Vælg en mappe med billeder, du kan lide: HOARD lærer din smag af dem. Filerne bliver kun læst.</translation>
+        </message>
+        <message>
+            <source>Library folder</source>
+            <translation>Biblioteksmappe</translation>
+        </message>
+        <message>
+            <source>Download the CLIP model?</source>
+            <translation>Hente CLIP-modellen?</translation>
+        </message>
+        <message>
+            <source>&lt;p&gt;Download 338 MB into %1 now?&lt;/p&gt;</source>
+            <translation>&lt;p&gt;Hent 338 MB til %1 nu?&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>Cannot open the database %1: %2</source>
+            <translation>Kan ikke åbne databasen %1: %2</translation>
+        </message>
+        <message>
+            <source>Main menu</source>
+            <translation>Hovedmenu</translation>
+        </message>
+        <message>
+            <source>Synchronise with the library</source>
+            <translation>Synkroniser med biblioteket</translation>
+        </message>
+        <message>
+            <source>Library…</source>
+            <translation>Bibliotek…</translation>
+        </message>
+        <message>
+            <source>Sites…</source>
+            <translation>Sider…</translation>
+        </message>
+        <message>
+            <source>Folder for saved pictures…</source>
+            <translation>Mappe til gemte billeder…</translation>
+        </message>
+        <message>
+            <source>Save into B.LAIR_QT's download folder</source>
+            <translation>Gem i B.LAIR_QTs downloadmappe</translation>
+        </message>
+        <message>
+            <source>Saving into %1</source>
+            <translation>Gemmer i %1</translation>
+        </message>
+        <message>
+            <source>Theme</source>
+            <translation>Tema</translation>
+        </message>
+        <message>
+            <source>As the system</source>
+            <translation>Som systemet</translation>
+        </message>
+        <message>
+            <source>As B.LAIR_QT</source>
+            <translation>Som B.LAIR_QT</translation>
+        </message>
+        <message>
+            <source>Language</source>
+            <translation>Sprog</translation>
+        </message>
+        <message>
+            <source>About HOARD</source>
+            <translation>Om HOARD</translation>
+        </message>
+        <message>
+            <source>Without a library there is nothing to learn from - choose one in the menu.</source>
+            <translation>Uden bibliotek er der intet at lære af - vælg et i menuen.</translation>
+        </message>
+        <message>
+            <source>Without the CLIP model pictures have no vectors - there is nothing to compare.</source>
+            <translation>Uden CLIP-modellen har billederne ingen vektorer - der er intet at sammenligne.</translation>
+        </message>
+        <message>
+            <source>No site chosen: “Find new” only reads the library.</source>
+            <translation>Ingen side valgt: “Find nye” læser kun biblioteket.</translation>
+        </message>
+        <message>
+            <source>Suggestions from: %1</source>
+            <translation>Forslag fra: %1</translation>
+        </message>
+        <message>
+            <source>Folder for saved pictures</source>
+            <translation>Mappe til gemte billeder</translation>
+        </message>
+        <message>
+            <source>Saving into %1, and into B.LAIR_QT's library</source>
+            <translation>Gemmer i %1 og i B.LAIR_QTs bibliotek</translation>
+        </message>
+        <message>
+            <source>The language changes when HOARD starts again. Restart it now?</source>
+            <translation>Sproget skifter, når HOARD starter igen. Genstart nu?</translation>
+        </message>
+        <message>
+            <source>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;A board of pictures that learns your taste from your B.LAIR_QT library and finds more like them on booru sites.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</source>
+            <translation>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;En billedtavle, der lærer din smag af dit B.LAIR_QT-bibliotek og finder lignende billeder på booru-sider.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>&lt;p&gt;The suggestions are previews from the sites; the pictures belong to their artists. HOARD adds the pictures you save to B.LAIR_QT's library and otherwise only reads it. Full licence notes: NOTICE.md.&lt;/p&gt;&lt;p&gt;Library: %1&lt;br&gt;Saved pictures go to: %2&lt;br&gt;Suggestions from: %3&lt;/p&gt;</source>
+            <translation>&lt;p&gt;Forslagene er forhåndsvisninger fra siderne; billederne tilhører deres kunstnere. HOARD tilføjer gemte billeder til B.LAIR_QTs bibliotek og læser det ellers kun. Alle licensoplysninger: NOTICE.md.&lt;/p&gt;&lt;p&gt;Bibliotek: %1&lt;br&gt;Gemte billeder havner i: %2&lt;br&gt;Forslag fra: %3&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>Nothing to show yet.
+
+Click “Find new” to look for pictures like the ones in your library.</source>
+            <translation>Intet at vise endnu.
+
+Klik på “Find nye” for at finde billeder som dem i dit bibliotek.</translation>
+        </message>
+        <message>
+            <source>The library is empty.
+
+HOARD takes pictures from B.LAIR_QT's library and the folders you choose in ☰ → Library.</source>
+            <translation>Biblioteket er tomt.
+
+HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰ → Bibliotek.</translation>
+        </message>
+        <message>
+            <source>Nothing liked yet. Point at a picture and click ♥ (or press L).</source>
+            <translation>Intet synes du om endnu. Peg på et billede og klik ♥ (eller tryk L).</translation>
+        </message>
+        <message>
+            <source>Like: %1</source>
+            <translation>Ligner: %1</translation>
+        </message>
+        <message>
+            <source>Page %1 of %2</source>
+            <translation>Side %1 af %2</translation>
+        </message>
+        <message numerus="yes">
+            <source>%n suggestion(s); taste model, interests: %1</source>
+            <translation>
+                <numerusform>%n forslag; smagsmodel, interesser: %1</numerusform>
+                <numerusform>%n forslag; smagsmodel, interesser: %1</numerusform>
+            </translation>
+        </message>
+        <message numerus="yes">
+            <source>%n suggestion(s); the taste model is not trained yet</source>
+            <translation>
+                <numerusform>%n forslag; smagsmodellen er ikke trænet endnu</numerusform>
+                <numerusform>%n forslag; smagsmodellen er ikke trænet endnu</numerusform>
+            </translation>
+        </message>
+        <message numerus="yes">
+            <source>%n picture(s)</source>
+            <translation>
+                <numerusform>%n billede</numerusform>
+                <numerusform>%n billeder</numerusform>
+            </translation>
+        </message>
+        <message numerus="yes">
+            <source>%n liked</source>
+            <translation>
+                <numerusform>%n synes om</numerusform>
+                <numerusform>%n synes om</numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>First the picture you clicked, then the most alike</source>
+            <translation>Først billedet, du klikkede på, så de mest lignende</translation>
+        </message>
+        <message>
+            <source>This picture has no vector yet - “Find new” makes it.</source>
+            <translation>Dette billede har ingen vektor endnu - “Find nye” beregner den.</translation>
+        </message>
+        <message>
+            <source>Could not save it: %1</source>
+            <translation>Kunne ikke gemme: %1</translation>
+        </message>
+        <message>
+            <source>Hidden. The model learns it at “Learn again”.</source>
+            <translation>Skjult. Modellen lærer det ved “Lær igen”.</translation>
+        </message>
+        <message>
+            <source>Liked. The model learns it at “Learn again”.</source>
+            <translation>Synes godt om. Modellen lærer det ved “Lær igen”.</translation>
+        </message>
+        <message>
+            <source>Taken back.</source>
+            <translation>Fortrudt.</translation>
+        </message>
+        <message>
+            <source>It is back.</source>
+            <translation>Det er tilbage.</translation>
+        </message>
+        <message>
+            <source>Saved %1 to the library.</source>
+            <translation>%1 gemt i biblioteket.</translation>
+        </message>
+        <message>
+            <source>Saving failed - details in the ML log.</source>
+            <translation>Gemning mislykkedes - detaljer i ML-loggen.</translation>
+        </message>
+        <message>
+            <source>Saving %1 into %2…</source>
+            <translation>Gemmer %1 i %2…</translation>
+        </message>
+        <message>
+            <source>Could not read %1</source>
+            <translation>Kan ikke læse %1</translation>
+        </message>
+        <message>
+            <source>Copied the picture (%1 × %2)</source>
+            <translation>Billedet er kopieret (%1 × %2)</translation>
+        </message>
+        <message>
+            <source>Fetching the original of %1…</source>
+            <translation>Henter originalen af %1…</translation>
+        </message>
+        <message>
+            <source>Could not fetch the original - details in the ML log.</source>
+            <translation>Kunne ikke hente originalen - detaljer i ML-loggen.</translation>
+        </message>
+        <message>
+            <source>Unlike</source>
+            <translation>Synes ikke om</translation>
+        </message>
+        <message>
+            <source>Like</source>
+            <translation>Synes om</translation>
+        </message>
+        <message>
+            <source>Show again</source>
+            <translation>Vis igen</translation>
+        </message>
+        <message>
+            <source>Hide</source>
+            <translation>Skjul</translation>
+        </message>
+        <message>
+            <source>Similar</source>
+            <translation>Lignende</translation>
+        </message>
+        <message>
+            <source>Save</source>
+            <translation>Gem</translation>
+        </message>
+        <message>
+            <source>Copy</source>
+            <translation>Kopier</translation>
+        </message>
+        <message>
+            <source>Copy link</source>
+            <translation>Kopier link</translation>
+        </message>
+        <message>
+            <source>Copy path</source>
+            <translation>Kopier sti</translation>
+        </message>
+        <message>
+            <source>Open post</source>
+            <translation>Åbn opslag</translation>
+        </message>
+        <message>
+            <source>Open file</source>
+            <translation>Åbn fil</translation>
+        </message>
+        <message>
+            <source>Open folder</source>
+            <translation>Åbn mappe</translation>
+        </message>
+        <message>
+            <source>Leave out this folder</source>
+            <translation>Udelad denne mappe</translation>
+        </message>
+        <message>
+            <source>Leave %1 out of the library? HOARD forgets its pictures; the files stay.</source>
+            <translation>Udelad %1 fra biblioteket? HOARD glemmer dens billeder; filerne bliver.</translation>
+        </message>
+        <message>
+            <source>python3 could not be started: %1</source>
+            <translation>python3 kunne ikke startes: %1</translation>
+        </message>
+        <message>
+            <source>“%1” failed - details in the ML log.</source>
+            <translation>“%1” mislykkedes - detaljer i ML-loggen.</translation>
+        </message>
+        <message>
+            <source>Done.</source>
+            <translation>Færdig.</translation>
+        </message>
+        <message>
+            <source>Python: %1…</source>
+            <translation>Python: %1…</translation>
+        </message>
+    </context>
+    <context>
+        <name>MasonryView</name>
+        <message>
+            <source>Like (L)</source>
+            <translation>Synes om (L)</translation>
+        </message>
+        <message>
+            <source>Save to the library (S)</source>
+            <translation>Gem i biblioteket (S)</translation>
+        </message>
+        <message>
+            <source>Unlike (L)</source>
+            <translation>Synes ikke om (L)</translation>
+        </message>
+        <message>
+            <source>Hide (X)</source>
+            <translation>Skjul (X)</translation>
+        </message>
+        <message>
+            <source>Copy in full size (Ctrl+C)</source>
+            <translation>Kopier i fuld størrelse (Ctrl+C)</translation>
+        </message>
+        <message>
+            <source>More like this</source>
+            <translation>Flere som denne</translation>
+        </message>
+        <message>
+            <source>no picture</source>
+            <translation>intet billede</translation>
+        </message>
+        <message>
+            <source>yours</source>
+            <translation>dit</translation>
+        </message>
+    </context>
+    <context>
+        <name>QObject</name>
+        <message>
+            <source>B.LAIR_QT's library</source>
+            <translation>B.LAIR_QTs bibliotek</translation>
+        </message>
+        <message>
+            <source>no library</source>
+            <translation>intet bibliotek</translation>
+        </message>
+        <message>
+            <source> (without %1)</source>
+            <translation> (uden %1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>SitesDialog</name>
+        <message>
+            <source>Sites</source>
+            <translation>Sider</translation>
+        </message>
+        <message>
+            <source>Suggestions come from the ticked sites. The list is B.LAIR_QT's: its sites and plugins work here too; sites added here are HOARD's own.</source>
+            <translation>Forslagene kommer fra de afkrydsede sider. Listen er B.LAIR_QTs: dens sider og plugins virker også her; sider tilføjet her er HOARDs egne.</translation>
+        </message>
+        <message>
+            <source>Site</source>
+            <translation>Side</translation>
+        </message>
+        <message>
+            <source>Engine</source>
+            <translation>Motor</translation>
+        </message>
+        <message>
+            <source>From</source>
+            <translation>Fra</translation>
+        </message>
+        <message>
+            <source>Add a site…</source>
+            <translation>Tilføj en side…</translation>
+        </message>
+        <message>
+            <source>Remove</source>
+            <translation>Fjern</translation>
+        </message>
+        <message>
+            <source>HOARD cannot search %1 sites yet</source>
+            <translation>HOARD kan endnu ikke søge på %1-sider</translation>
+        </message>
+        <message>
+            <source>Add a site</source>
+            <translation>Tilføj en side</translation>
+        </message>
+        <message>
+            <source>Python plugin (as in B.LAIR_QT)</source>
+            <translation>Python-plugin (som i B.LAIR_QT)</translation>
+        </message>
+        <message>
+            <source>Choose…</source>
+            <translation>Vælg…</translation>
+        </message>
+        <message>
+            <source>Name</source>
+            <translation>Navn</translation>
+        </message>
+        <message>
+            <source>Address</source>
+            <translation>Adresse</translation>
+        </message>
+        <message>
+            <source>Plugin</source>
+            <translation>Plugin</translation>
+        </message>
+        <message>
+            <source>Python (*.py)</source>
+            <translation>Python (*.py)</translation>
+        </message>
+        <message>
+            <source>A site needs a name, an http(s) address and, for a plugin, its .py file.</source>
+            <translation>En side skal have et navn, en http(s)-adresse og, for et plugin, sin .py-fil.</translation>
+        </message>
+        <message>
+            <source>Could not write %1</source>
+            <translation>Kan ikke skrive %1</translation>
+        </message>
+    </context>
+</TS>

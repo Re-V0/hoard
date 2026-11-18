@@ -35,15 +35,25 @@ terms of the licence, but HOARD keeps to them:
 
 ## Pictures
 
-- **Danbooru.** Candidates are previews from <https://danbooru.donmai.us>,
-  fetched slowly (an API call a second) and kept in `~/.cache/hoard/thumbs`
-  for the user's own board; an original is downloaded only when the user
-  saves it. The pictures belong to their artists; HOARD redistributes none
-  of them.
+- **Booru sites.** Suggestions are small pictures from the sites the user
+  chose (Danbooru by default), fetched slowly (an API call a second per
+  site), scaled to 360 pixels and kept in `~/.cache/hoard/thumbs` for the
+  user's own board; an original is downloaded only when the user saves or
+  copies it. The pictures belong to their artists; HOARD redistributes none
+  of them. Each site's own terms apply to its use.
+- **Plugins.** A Python plugin is code the user chose to run, as in
+  B.LAIR_QT; HOARD runs it as it is and takes no responsibility for it.
 - **B.LAIR_QT.** HOARD reads B.LAIR_QT's library database and settings
   (blacklist, download folder). It writes to the database only when the user
   saves a picture from the board: one row, the way B.LAIR_QT writes it, and
-  only into the schema version it knows. The settings are never written.
+  only into the schema version it knows. Its settings, theme and sites are
+  never written.
+- **From B.LAIR_QT, the same author's MPL-2.0 project:** the list of
+  built-in sites (`sources.json`), the twenty themes
+  (`data/curated_themes.json`; the themes' colours follow the published
+  palettes of Nord, Dracula, Gruvbox, Solarized, Catppuccin and the
+  others, whose names are their authors'), and the engines' request and
+  answer formats, rewritten in Python.
 
 ## Libraries used, not shipped
 

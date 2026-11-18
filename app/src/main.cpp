@@ -17,10 +17,10 @@
 namespace {
 
 // English is in the source; other languages come as translations built
-// into the binary. "" follows the system's languages, in order.
-void installTranslations(QApplication &app, const QString &chosen)
+// into the binary.
+void installTranslations(QApplication &app, const QString &code)
 {
-    const QLocale locale = chosen.isEmpty() ? QLocale::system() : QLocale(chosen);
+    const QLocale locale(code);
     auto *own = new QTranslator(&app);
     if (own->load(locale, QStringLiteral("hoard"), QStringLiteral("_"), QStringLiteral(":/i18n"))) {
         app.installTranslator(own);
@@ -44,7 +44,8 @@ int main(int argc, char **argv)
     QGuiApplication::setApplicationDisplayName(QStringLiteral("HOARD"));
     // The app ID, so the desktop shell finds the .desktop file and the icon.
     QGuiApplication::setDesktopFileName(QString::fromLatin1(Library::kAppId));
-    installTranslations(app, Library::language());
+    installTranslations(app, Library::effectiveLanguage());
+    Library::applyTheme();
 
     MainWindow window(PinStore::defaultPath());
     window.show();

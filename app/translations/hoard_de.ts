@@ -1,0 +1,539 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="de" sourcelanguage="en">
+    <context>
+        <name>LibraryDialog</name>
+        <message>
+            <source>B.LAIR_QT's library</source>
+            <translation>Bibliothek von B.LAIR_QT</translation>
+        </message>
+        <message>
+            <source>Library</source>
+            <translation>Bibliothek</translation>
+        </message>
+        <message>
+            <source>HOARD learns your taste from these pictures. Files are only read; a picture left out is forgotten by HOARD, never deleted.</source>
+            <translation>HOARD lernt deinen Geschmack aus diesen Bildern. Dateien werden nur gelesen; ein ausgelassenes Bild vergisst HOARD, gelöscht wird nie etwas.</translation>
+        </message>
+        <message>
+            <source>B.LAIR_QT's library is not there</source>
+            <translation>Die Bibliothek von B.LAIR_QT ist nicht da</translation>
+        </message>
+        <message>
+            <source>Folders</source>
+            <translation>Ordner</translation>
+        </message>
+        <message>
+            <source>Pictures in these folders and their subfolders.</source>
+            <translation>Bilder in diesen Ordnern und ihren Unterordnern.</translation>
+        </message>
+        <message>
+            <source>Left out</source>
+            <translation>Ausgelassen</translation>
+        </message>
+        <message>
+            <source>Folders skipped everywhere, B.LAIR_QT's library included - for example one another program downloads into.</source>
+            <translation>Überall übersprungene Ordner, auch in der Bibliothek von B.LAIR_QT - etwa einer, in den ein anderes Programm lädt.</translation>
+        </message>
+        <message>
+            <source>Add…</source>
+            <translation>Hinzufügen…</translation>
+        </message>
+        <message>
+            <source>Remove</source>
+            <translation>Entfernen</translation>
+        </message>
+    </context>
+    <context>
+        <name>MainWindow</name>
+        <message>
+            <source>&lt;p&gt;The likeness of pictures comes from &lt;b&gt;CLIP ViT-B/32&lt;/b&gt; by OpenAI. CLIP's code and weights are under the MIT licence; HOARD does not contain them: it downloads the weights (338 MB) from OpenAI's server on first use and checks their SHA-256.&lt;/p&gt;&lt;p&gt;According to its &lt;a href="https://github.com/openai/CLIP/blob/main/model-card.md"&gt;model card&lt;/a&gt;, CLIP is a research model: OpenAI does not recommend deploying it in products, and rules out facial recognition and surveillance always. These are recommendations, not terms of the licence. It was tested mostly on photographs, not drawings, so it can be wrong. HOARD uses it only locally, to compare your pictures.&lt;/p&gt;</source>
+            <translation>&lt;p&gt;Die Ähnlichkeit der Bilder berechnet &lt;b&gt;CLIP ViT-B/32&lt;/b&gt; von OpenAI. Code und Gewichte von CLIP stehen unter der MIT-Lizenz; HOARD enthält sie nicht: Die Gewichte (338 MB) lädt es beim ersten Gebrauch von OpenAIs Server und prüft ihre SHA-256-Summe.&lt;/p&gt;&lt;p&gt;Laut seiner &lt;a href="https://github.com/openai/CLIP/blob/main/model-card.md"&gt;Modellkarte&lt;/a&gt; ist CLIP ein Forschungsmodell: OpenAI rät vom Einsatz in Produkten ab und schließt Gesichtserkennung und Überwachung stets aus. Das sind Empfehlungen, keine Lizenzbedingungen. Es wurde vor allem an Fotos getestet, nicht an Zeichnungen, und kann daher irren. HOARD nutzt es nur lokal, um deine Bilder zu vergleichen.&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>View</source>
+            <translation>Ansicht</translation>
+        </message>
+        <message>
+            <source>← Back</source>
+            <translation>← Zurück</translation>
+        </message>
+        <message>
+            <source>For you</source>
+            <translation>Für dich</translation>
+        </message>
+        <message>
+            <source>Library</source>
+            <translation>Bibliothek</translation>
+        </message>
+        <message>
+            <source>Liked</source>
+            <translation>Gemocht</translation>
+        </message>
+        <message>
+            <source>Find new</source>
+            <translation>Neue suchen</translation>
+        </message>
+        <message>
+            <source>Adds what is new in the library, searches the chosen sites for your most typical tags, makes the vectors and trains the model again</source>
+            <translation>Übernimmt Neues aus der Bibliothek, sucht auf den gewählten Seiten nach deinen typischsten Tags, berechnet die Vektoren und trainiert das Modell neu</translation>
+        </message>
+        <message>
+            <source>Learn again</source>
+            <translation>Neu lernen</translation>
+        </message>
+        <message>
+            <source>Trains the taste model on what you keep, like and turn down</source>
+            <translation>Trainiert das Geschmacksmodell mit dem, was du hast, magst und ablehnst</translation>
+        </message>
+        <message>
+            <source>Refresh</source>
+            <translation>Aktualisieren</translation>
+        </message>
+        <message>
+            <source>A new order of suggestions (F5)</source>
+            <translation>Eine neue Reihenfolge der Vorschläge (F5)</translation>
+        </message>
+        <message>
+            <source>‹ Previous</source>
+            <translation>‹ Zurück</translation>
+        </message>
+        <message>
+            <source>Next ›</source>
+            <translation>Weiter ›</translation>
+        </message>
+        <message>
+            <source>Find more</source>
+            <translation>Mehr finden</translation>
+        </message>
+        <message>
+            <source>The end of the suggestions: look for new ones on the chosen sites</source>
+            <translation>Ende der Vorschläge: auf den gewählten Seiten nach neuen suchen</translation>
+        </message>
+        <message>
+            <source>ML log</source>
+            <translation>ML-Protokoll</translation>
+        </message>
+        <message>
+            <source>Undo</source>
+            <translation>Rückgängig</translation>
+        </message>
+        <message>
+            <source>Where are your pictures?</source>
+            <translation>Wo sind deine Bilder?</translation>
+        </message>
+        <message>
+            <source>There is no B.LAIR_QT library (%1).
+
+Point to a folder of pictures you like: HOARD will learn your taste from them. The files are only read.</source>
+            <translation>Es gibt keine B.LAIR_QT-Bibliothek (%1).
+
+Wähle einen Ordner mit Bildern, die du magst: HOARD lernt daraus deinen Geschmack. Die Dateien werden nur gelesen.</translation>
+        </message>
+        <message>
+            <source>Library folder</source>
+            <translation>Bibliotheksordner</translation>
+        </message>
+        <message>
+            <source>Download the CLIP model?</source>
+            <translation>Das CLIP-Modell herunterladen?</translation>
+        </message>
+        <message>
+            <source>&lt;p&gt;Download 338 MB into %1 now?&lt;/p&gt;</source>
+            <translation>&lt;p&gt;Jetzt 338 MB nach %1 herunterladen?&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>Cannot open the database %1: %2</source>
+            <translation>Die Datenbank %1 lässt sich nicht öffnen: %2</translation>
+        </message>
+        <message>
+            <source>Main menu</source>
+            <translation>Hauptmenü</translation>
+        </message>
+        <message>
+            <source>Synchronise with the library</source>
+            <translation>Mit der Bibliothek abgleichen</translation>
+        </message>
+        <message>
+            <source>Library…</source>
+            <translation>Bibliothek…</translation>
+        </message>
+        <message>
+            <source>Sites…</source>
+            <translation>Seiten…</translation>
+        </message>
+        <message>
+            <source>Folder for saved pictures…</source>
+            <translation>Ordner für gespeicherte Bilder…</translation>
+        </message>
+        <message>
+            <source>Save into B.LAIR_QT's download folder</source>
+            <translation>In den Download-Ordner von B.LAIR_QT speichern</translation>
+        </message>
+        <message>
+            <source>Saving into %1</source>
+            <translation>Speichern nach %1</translation>
+        </message>
+        <message>
+            <source>Theme</source>
+            <translation>Design</translation>
+        </message>
+        <message>
+            <source>As the system</source>
+            <translation>Wie das System</translation>
+        </message>
+        <message>
+            <source>As B.LAIR_QT</source>
+            <translation>Wie B.LAIR_QT</translation>
+        </message>
+        <message>
+            <source>Language</source>
+            <translation>Sprache</translation>
+        </message>
+        <message>
+            <source>About HOARD</source>
+            <translation>Über HOARD</translation>
+        </message>
+        <message>
+            <source>Without a library there is nothing to learn from - choose one in the menu.</source>
+            <translation>Ohne Bibliothek gibt es nichts zu lernen - wähle eine im Menü.</translation>
+        </message>
+        <message>
+            <source>Without the CLIP model pictures have no vectors - there is nothing to compare.</source>
+            <translation>Ohne das CLIP-Modell haben Bilder keine Vektoren - es gibt nichts zu vergleichen.</translation>
+        </message>
+        <message>
+            <source>No site chosen: “Find new” only reads the library.</source>
+            <translation>Keine Seite gewählt: „Neue suchen“ liest nur die Bibliothek.</translation>
+        </message>
+        <message>
+            <source>Suggestions from: %1</source>
+            <translation>Vorschläge von: %1</translation>
+        </message>
+        <message>
+            <source>Folder for saved pictures</source>
+            <translation>Ordner für gespeicherte Bilder</translation>
+        </message>
+        <message>
+            <source>Saving into %1, and into B.LAIR_QT's library</source>
+            <translation>Speichern nach %1 und in die Bibliothek von B.LAIR_QT</translation>
+        </message>
+        <message>
+            <source>The language changes when HOARD starts again. Restart it now?</source>
+            <translation>Die Sprache ändert sich beim nächsten Start von HOARD. Jetzt neu starten?</translation>
+        </message>
+        <message>
+            <source>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;A board of pictures that learns your taste from your B.LAIR_QT library and finds more like them on booru sites.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</source>
+            <translation>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;Eine Bildertafel, die deinen Geschmack aus deiner B.LAIR_QT-Bibliothek lernt und ähnliche Bilder auf Booru-Seiten findet.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>&lt;p&gt;The suggestions are previews from the sites; the pictures belong to their artists. HOARD adds the pictures you save to B.LAIR_QT's library and otherwise only reads it. Full licence notes: NOTICE.md.&lt;/p&gt;&lt;p&gt;Library: %1&lt;br&gt;Saved pictures go to: %2&lt;br&gt;Suggestions from: %3&lt;/p&gt;</source>
+            <translation>&lt;p&gt;Die Vorschläge sind Vorschauen der Seiten; die Bilder gehören ihren Künstlern. HOARD trägt gespeicherte Bilder in die Bibliothek von B.LAIR_QT ein und liest sie sonst nur. Alle Lizenzhinweise: NOTICE.md.&lt;/p&gt;&lt;p&gt;Bibliothek: %1&lt;br&gt;Gespeicherte Bilder gehen nach: %2&lt;br&gt;Vorschläge von: %3&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>Nothing to show yet.
+
+Click “Find new” to look for pictures like the ones in your library.</source>
+            <translation>Noch nichts zu zeigen.
+
+Klicke auf „Neue suchen“, um Bilder wie die in deiner Bibliothek zu finden.</translation>
+        </message>
+        <message>
+            <source>The library is empty.
+
+HOARD takes pictures from B.LAIR_QT's library and the folders you choose in ☰ → Library.</source>
+            <translation>Die Bibliothek ist leer.
+
+HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unter ☰ → Bibliothek wählst.</translation>
+        </message>
+        <message>
+            <source>Nothing liked yet. Point at a picture and click ♥ (or press L).</source>
+            <translation>Noch nichts gemocht. Zeige auf ein Bild und klicke ♥ (oder drücke L).</translation>
+        </message>
+        <message>
+            <source>Like: %1</source>
+            <translation>Ähnlich wie: %1</translation>
+        </message>
+        <message>
+            <source>Page %1 of %2</source>
+            <translation>Seite %1 von %2</translation>
+        </message>
+        <message numerus="yes">
+            <source>%n suggestion(s); taste model, interests: %1</source>
+            <translation>
+                <numerusform>%n Vorschlag; Geschmacksmodell, Interessen: %1</numerusform>
+                <numerusform>%n Vorschläge; Geschmacksmodell, Interessen: %1</numerusform>
+            </translation>
+        </message>
+        <message numerus="yes">
+            <source>%n suggestion(s); the taste model is not trained yet</source>
+            <translation>
+                <numerusform>%n Vorschlag; das Geschmacksmodell ist noch nicht trainiert</numerusform>
+                <numerusform>%n Vorschläge; das Geschmacksmodell ist noch nicht trainiert</numerusform>
+            </translation>
+        </message>
+        <message numerus="yes">
+            <source>%n picture(s)</source>
+            <translation>
+                <numerusform>%n Bild</numerusform>
+                <numerusform>%n Bilder</numerusform>
+            </translation>
+        </message>
+        <message numerus="yes">
+            <source>%n liked</source>
+            <translation>
+                <numerusform>%n gemocht</numerusform>
+                <numerusform>%n gemocht</numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>First the picture you clicked, then the most alike</source>
+            <translation>Zuerst das angeklickte Bild, dann die ähnlichsten</translation>
+        </message>
+        <message>
+            <source>This picture has no vector yet - “Find new” makes it.</source>
+            <translation>Dieses Bild hat noch keinen Vektor - „Neue suchen“ berechnet ihn.</translation>
+        </message>
+        <message>
+            <source>Could not save it: %1</source>
+            <translation>Konnte nicht gespeichert werden: %1</translation>
+        </message>
+        <message>
+            <source>Hidden. The model learns it at “Learn again”.</source>
+            <translation>Ausgeblendet. Das Modell lernt es bei „Neu lernen“.</translation>
+        </message>
+        <message>
+            <source>Liked. The model learns it at “Learn again”.</source>
+            <translation>Gemocht. Das Modell lernt es bei „Neu lernen“.</translation>
+        </message>
+        <message>
+            <source>Taken back.</source>
+            <translation>Zurückgenommen.</translation>
+        </message>
+        <message>
+            <source>It is back.</source>
+            <translation>Es ist zurück.</translation>
+        </message>
+        <message>
+            <source>Saved %1 to the library.</source>
+            <translation>%1 in der Bibliothek gespeichert.</translation>
+        </message>
+        <message>
+            <source>Saving failed - details in the ML log.</source>
+            <translation>Speichern fehlgeschlagen - Details im ML-Protokoll.</translation>
+        </message>
+        <message>
+            <source>Saving %1 into %2…</source>
+            <translation>Speichere %1 nach %2…</translation>
+        </message>
+        <message>
+            <source>Could not read %1</source>
+            <translation>%1 lässt sich nicht lesen</translation>
+        </message>
+        <message>
+            <source>Copied the picture (%1 × %2)</source>
+            <translation>Bild kopiert (%1 × %2)</translation>
+        </message>
+        <message>
+            <source>Fetching the original of %1…</source>
+            <translation>Hole das Original von %1…</translation>
+        </message>
+        <message>
+            <source>Could not fetch the original - details in the ML log.</source>
+            <translation>Das Original konnte nicht geholt werden - Details im ML-Protokoll.</translation>
+        </message>
+        <message>
+            <source>Unlike</source>
+            <translation>Nicht mehr mögen</translation>
+        </message>
+        <message>
+            <source>Like</source>
+            <translation>Mögen</translation>
+        </message>
+        <message>
+            <source>Show again</source>
+            <translation>Wieder zeigen</translation>
+        </message>
+        <message>
+            <source>Hide</source>
+            <translation>Ausblenden</translation>
+        </message>
+        <message>
+            <source>Similar</source>
+            <translation>Ähnliche</translation>
+        </message>
+        <message>
+            <source>Save</source>
+            <translation>Speichern</translation>
+        </message>
+        <message>
+            <source>Copy</source>
+            <translation>Kopieren</translation>
+        </message>
+        <message>
+            <source>Copy link</source>
+            <translation>Link kopieren</translation>
+        </message>
+        <message>
+            <source>Copy path</source>
+            <translation>Pfad kopieren</translation>
+        </message>
+        <message>
+            <source>Open post</source>
+            <translation>Beitrag öffnen</translation>
+        </message>
+        <message>
+            <source>Open file</source>
+            <translation>Datei öffnen</translation>
+        </message>
+        <message>
+            <source>Open folder</source>
+            <translation>Ordner öffnen</translation>
+        </message>
+        <message>
+            <source>Leave out this folder</source>
+            <translation>Diesen Ordner auslassen</translation>
+        </message>
+        <message>
+            <source>Leave %1 out of the library? HOARD forgets its pictures; the files stay.</source>
+            <translation>%1 aus der Bibliothek auslassen? HOARD vergisst seine Bilder; die Dateien bleiben.</translation>
+        </message>
+        <message>
+            <source>python3 could not be started: %1</source>
+            <translation>python3 ließ sich nicht starten: %1</translation>
+        </message>
+        <message>
+            <source>“%1” failed - details in the ML log.</source>
+            <translation>„%1“ fehlgeschlagen - Details im ML-Protokoll.</translation>
+        </message>
+        <message>
+            <source>Done.</source>
+            <translation>Fertig.</translation>
+        </message>
+        <message>
+            <source>Python: %1…</source>
+            <translation>Python: %1…</translation>
+        </message>
+    </context>
+    <context>
+        <name>MasonryView</name>
+        <message>
+            <source>Like (L)</source>
+            <translation>Mögen (L)</translation>
+        </message>
+        <message>
+            <source>Save to the library (S)</source>
+            <translation>In der Bibliothek speichern (S)</translation>
+        </message>
+        <message>
+            <source>Unlike (L)</source>
+            <translation>Nicht mehr mögen (L)</translation>
+        </message>
+        <message>
+            <source>Hide (X)</source>
+            <translation>Ausblenden (X)</translation>
+        </message>
+        <message>
+            <source>Copy in full size (Ctrl+C)</source>
+            <translation>In voller Größe kopieren (Strg+C)</translation>
+        </message>
+        <message>
+            <source>More like this</source>
+            <translation>Mehr davon</translation>
+        </message>
+        <message>
+            <source>no picture</source>
+            <translation>kein Bild</translation>
+        </message>
+        <message>
+            <source>yours</source>
+            <translation>deins</translation>
+        </message>
+    </context>
+    <context>
+        <name>QObject</name>
+        <message>
+            <source>B.LAIR_QT's library</source>
+            <translation>Bibliothek von B.LAIR_QT</translation>
+        </message>
+        <message>
+            <source>no library</source>
+            <translation>keine Bibliothek</translation>
+        </message>
+        <message>
+            <source> (without %1)</source>
+            <translation> (ohne %1)</translation>
+        </message>
+    </context>
+    <context>
+        <name>SitesDialog</name>
+        <message>
+            <source>Sites</source>
+            <translation>Seiten</translation>
+        </message>
+        <message>
+            <source>Suggestions come from the ticked sites. The list is B.LAIR_QT's: its sites and plugins work here too; sites added here are HOARD's own.</source>
+            <translation>Vorschläge kommen von den angehakten Seiten. Die Liste ist die von B.LAIR_QT: seine Seiten und Plugins funktionieren auch hier; hier hinzugefügte Seiten gehören HOARD.</translation>
+        </message>
+        <message>
+            <source>Site</source>
+            <translation>Seite</translation>
+        </message>
+        <message>
+            <source>Engine</source>
+            <translation>Engine</translation>
+        </message>
+        <message>
+            <source>From</source>
+            <translation>Herkunft</translation>
+        </message>
+        <message>
+            <source>Add a site…</source>
+            <translation>Seite hinzufügen…</translation>
+        </message>
+        <message>
+            <source>Remove</source>
+            <translation>Entfernen</translation>
+        </message>
+        <message>
+            <source>HOARD cannot search %1 sites yet</source>
+            <translation>HOARD kann %1-Seiten noch nicht durchsuchen</translation>
+        </message>
+        <message>
+            <source>Add a site</source>
+            <translation>Seite hinzufügen</translation>
+        </message>
+        <message>
+            <source>Python plugin (as in B.LAIR_QT)</source>
+            <translation>Python-Plugin (wie in B.LAIR_QT)</translation>
+        </message>
+        <message>
+            <source>Choose…</source>
+            <translation>Auswählen…</translation>
+        </message>
+        <message>
+            <source>Name</source>
+            <translation>Name</translation>
+        </message>
+        <message>
+            <source>Address</source>
+            <translation>Adresse</translation>
+        </message>
+        <message>
+            <source>Plugin</source>
+            <translation>Plugin</translation>
+        </message>
+        <message>
+            <source>Python (*.py)</source>
+            <translation>Python (*.py)</translation>
+        </message>
+        <message>
+            <source>A site needs a name, an http(s) address and, for a plugin, its .py file.</source>
+            <translation>Eine Seite braucht einen Namen, eine http(s)-Adresse und, als Plugin, ihre .py-Datei.</translation>
+        </message>
+        <message>
+            <source>Could not write %1</source>
+            <translation>%1 lässt sich nicht schreiben</translation>
+        </message>
+    </context>
+</TS>

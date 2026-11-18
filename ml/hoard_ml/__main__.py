@@ -7,16 +7,20 @@
 
 """python3 -m hoard_ml <command>
 
-  import-library [--blairqt DB | --folder DIR]
+  import-library [--blairqt DB | --no-blairqt] [--folder DIR]... [--exclude DIR]...
                                  what the user has: B.LAIR_QT's library
-                                 (the default), or a folder of images
+                                 and/or folders of images, minus excluded
+                                 folders
+  original ID                    the full-size file of a picture
   fetch-model                    downloads CLIP's weights (once, 338 MB)
   save ID --folder DIR [--blairqt DB | --no-blairqt]
                                  the original of a candidate into the
                                  library, and into B.LAIR_QT's index
   embed                          vectors for every image that has none
-  fetch [--queries N] [--per-query N] [--ratings g,s]
-                                 candidates from Danbooru for the feed
+  fetch [--queries N] [--per-query N] [--ratings g,s] [--source NAME]...
+                                 candidates for the feed, from Danbooru or
+                                 the sites named (B.LAIR_QT's names)
+  sources                        the sites HOARD knows, B.LAIR_QT's included
   train                          the taste model and the interest clusters
   status                         what the database holds
 """
@@ -34,27 +38,51 @@ UNLABELLED_NEGATIVE_WEIGHT = 0.15
 
 
 def cmd_import(args, db):
-    if args.folder:
-        folder = Path(args.folder)
+    """The library as the window describes it: B.LAIR_QT's (unless left
+    out), any folders, minus excluded folders. Pictures that are no longer
+    part of it are forgotten (not deleted)."""
+    folders = [Path(f).expanduser() for f in args.folder or []]
+    for folder in folders:
         if not folder.is_dir():
             sys.exit(f"{folder} is not a folder")
-        print(f"added {library.import_folder(db, folder)} images from {folder}")
-        report_pruned(db)
-        return
-    source = Path(args.blairqt) if args.blairqt else paths.blairqt_library()
-    if not source.exists():
-        # Exit code 2, so the window knows to ask for a folder instead.
-        print(f"B.LAIR_QT's library is not at {source}; point to a folder of pictures with --folder DIR")
+    exclude = [Path(f).expanduser() for f in args.exclude or []]
+    if args.blairqt:
+        blairqt = Path(args.blairqt)
+    elif not folders and not args.no_blairqt:
+        blairqt = paths.blairqt_library()  # by hand, with no arguments
+    else:
+        blairqt = None
+    if blairqt is not None and not blairqt.exists():
+        if not folders:
+            # Exit code 2, so the window knows to ask for a folder instead.
+            print(f"B.LAIR_QT's library is not at {blairqt}; point to a folder of pictures with --folder DIR")
+            sys.exit(2)
+        print(f"B.LAIR_QT's library is not at {blairqt}; only the folders")
+        blairqt = None
+    if blairqt is None and not folders:
+        print("no library: neither B.LAIR_QT's nor a folder")
         sys.exit(2)
-    added, skipped = library.import_blairqt(db, source)
-    print(f"added {added} images from B.LAIR_QT's library ({skipped} skipped: videos or missing files)")
-    report_pruned(db)
 
-
-def report_pruned(db):
-    removed = library.prune_missing(db)
+    covered = set()
+    if blairqt is not None:
+        added, skipped, covered = library.import_blairqt_seen(db, blairqt, exclude)
+        print(f"added {added} images from B.LAIR_QT's library ({skipped} skipped: videos, missing or excluded)")
+    for folder in folders:
+        print(f"added {library.import_folder(db, folder, exclude)} images from {folder}")
+    keep = [Path(f).expanduser() for f in args.keep or []]
+    removed = library.reconcile(db, covered, folders + keep, exclude)
     if removed:
-        print(f"forgot {removed} library images whose files are gone")
+        print(f"forgot {removed} pictures that are no longer in the library (the files stay)")
+
+
+def cmd_original(args, db):
+    from . import saving
+    try:
+        path = saving.original(db, args.image_id)
+    except (saving.SaveError, OSError) as error:
+        sys.exit(str(error))
+    # The window reads this line.
+    print(f"original: {path}")
 
 
 def cmd_save(args, db):
@@ -119,12 +147,34 @@ def cmd_embed(args, db):
 
 def cmd_fetch(args, db):
     from . import boorus
+    from . import sources as sites
     ratings = set(args.ratings.split(","))
-    blacklist = library.blairqt_blacklist(boorus.SITE)
-    if blacklist:
-        print("B.LAIR_QT's blacklist applies: " + ", ".join(sorted(blacklist)))
-    added = boorus.fetch_candidates(db, args.queries, args.per_query, ratings, blacklist)
+    known = sites.all_sources()
+    chosen = []
+    for name in args.source or [boorus.SITE]:
+        try:
+            chosen.append(sites.find(name, known))
+        except sites.SourceError as error:
+            print(error)
+    if not chosen:
+        sys.exit("no site to search")
+
+    def blacklist_for(name):
+        return library.blairqt_blacklist(name)
+
+    for source in chosen:
+        listed = blacklist_for(source.name)
+        if listed:
+            print(f"{source.name}: B.LAIR_QT's blacklist applies: " + ", ".join(sorted(listed)))
+    added = boorus.fetch_candidates(db, args.queries, args.per_query, ratings, blacklist_for, chosen)
     print(f"added {added} candidates; run embed next")
+
+
+def cmd_sources(args, db):
+    from . import sources as sites
+    for source in sites.all_sources():
+        state = "" if source.supported else "  (not supported yet)"
+        print(f"{source.name}\t{source.flavor}\t{source.base_url}\t{source.origin}{state}")
 
 
 def training_set(db, model: str):
@@ -191,8 +241,15 @@ def main(argv=None):
     p = sub.add_parser("import-library")
     where = p.add_mutually_exclusive_group()
     where.add_argument("--blairqt", metavar="DB", help="B.LAIR_QT's library.sqlite3, if not where B.LAIR_QT keeps it")
-    where.add_argument("--folder", metavar="DIR", help="any folder of pictures instead of B.LAIR_QT's library")
+    where.add_argument("--no-blairqt", action="store_true", help="leave B.LAIR_QT's library out")
+    p.add_argument("--folder", metavar="DIR", action="append", help="a folder of pictures (again for more)")
+    p.add_argument("--exclude", metavar="DIR", action="append", help="a folder left out (again for more)")
+    p.add_argument("--keep", metavar="DIR", action="append",
+                   help="a folder whose pictures stay in the library though no source lists them")
     p.set_defaults(run=cmd_import)
+    p = sub.add_parser("original", help="the full-size file of a picture (fetched into the cache)")
+    p.add_argument("image_id", type=int)
+    p.set_defaults(run=cmd_original)
     sub.add_parser("fetch-model").set_defaults(run=cmd_fetch_model)
     p = sub.add_parser("save", help="download a candidate's original into the library")
     p.add_argument("image_id", type=int)
@@ -206,8 +263,11 @@ def main(argv=None):
     p = sub.add_parser("fetch")
     p.add_argument("--queries", type=int, default=8)
     p.add_argument("--per-query", type=int, default=20)
-    p.add_argument("--ratings", default="g,s", help="Danbooru ratings to keep (g, s, q, e)")
+    p.add_argument("--ratings", default="g,s", help="ratings to keep (g, s, q, e)")
+    p.add_argument("--source", metavar="NAME", action="append",
+                   help="a site to search, by its name in B.LAIR_QT (again for more; Danbooru without)")
     p.set_defaults(run=cmd_fetch)
+    sub.add_parser("sources", help="the sites HOARD knows").set_defaults(run=cmd_sources)
     sub.add_parser("train").set_defaults(run=cmd_train)
     sub.add_parser("status").set_defaults(run=cmd_status)
     args = parser.parse_args(argv)

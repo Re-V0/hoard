@@ -7,10 +7,18 @@
 
 #include "Library.h"
 
-#include <QCoreApplication>
+#include <QApplication>
+#include <QColor>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocale>
 #include <QObject>
+#include <QPalette>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -18,24 +26,116 @@ namespace Library {
 
 namespace {
 
-const QString kFolderKey = QStringLiteral("library/folder");
+const QString kUseBlairqtKey = QStringLiteral("library/useBlairqt");
+const QString kFoldersKey = QStringLiteral("library/folders");
+const QString kExcludedKey = QStringLiteral("library/excluded");
+const QString kOldFolderKey = QStringLiteral("library/folder"); // before folders
 const QString kSaveFolderKey = QStringLiteral("library/saveFolder");
+const QString kSuggestFromKey = QStringLiteral("sites/suggestFrom");
+const QString kThemeKey = QStringLiteral("theme");
 const QString kLanguageKey = QStringLiteral("language");
 
-void store(const QString &key, const QString &value)
+QSettings settings()
+{
+    return QSettings(settingsPath(), QSettings::IniFormat);
+}
+
+void store(const QString &key, const QVariant &value)
 {
     QDir().mkpath(QFileInfo(settingsPath()).absolutePath());
     QSettings s(settingsPath(), QSettings::IniFormat);
-    if (value.isEmpty())
+    const bool empty = value.typeId() == QMetaType::QStringList ? value.toStringList().isEmpty()
+                                                                 : value.toString().isEmpty();
+    if (empty && value.typeId() != QMetaType::Bool)
         s.remove(key);
     else
         s.setValue(key, value);
     s.sync();
 }
 
-QSettings settings()
+QStringList cleanPaths(const QStringList &paths)
 {
-    return QSettings(settingsPath(), QSettings::IniFormat);
+    QStringList clean;
+    for (const QString &path : paths) {
+        const QString c = QDir::cleanPath(path);
+        if (!path.isEmpty() && !clean.contains(c))
+            clean.append(c);
+    }
+    return clean;
+}
+
+QJsonArray readArray(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return QJsonDocument::fromJson(file.readAll()).array();
+}
+
+QJsonObject readObject(const QString &path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    return QJsonDocument::fromJson(file.readAll()).object();
+}
+
+// B.LAIR_QT's settings: read only (QSettings writes back only what changed).
+QString blairqtSetting(const QString &key)
+{
+    const QSettings blairqt(blairqtSettings(), QSettings::IniFormat);
+    return blairqt.value(key).toString();
+}
+
+struct RoleEntry {
+    const char *key;
+    QPalette::ColorRole role;
+};
+
+// The colour roles of a theme, named as in B.LAIR_QT's theme files.
+constexpr RoleEntry kRoles[] = {
+    {"window", QPalette::Window},
+    {"windowText", QPalette::WindowText},
+    {"base", QPalette::Base},
+    {"alternateBase", QPalette::AlternateBase},
+    {"text", QPalette::Text},
+    {"button", QPalette::Button},
+    {"buttonText", QPalette::ButtonText},
+    {"brightText", QPalette::BrightText},
+    {"highlight", QPalette::Highlight},
+    {"highlightedText", QPalette::HighlightedText},
+    {"link", QPalette::Link},
+    {"linkVisited", QPalette::LinkVisited},
+    {"placeholderText", QPalette::PlaceholderText},
+    {"toolTipBase", QPalette::ToolTipBase},
+    {"toolTipText", QPalette::ToolTipText},
+    {"light", QPalette::Light},
+    {"midlight", QPalette::Midlight},
+    {"dark", QPalette::Dark},
+    {"mid", QPalette::Mid},
+    {"shadow", QPalette::Shadow},
+};
+
+QColor blend(const QColor &a, const QColor &b)
+{
+    return QColor((a.red() + b.red()) / 2, (a.green() + b.green()) / 2, (a.blue() + b.blue()) / 2);
+}
+
+// The system's palette as it was before HOARD set any.
+const QPalette &systemPalette()
+{
+    static const QPalette palette = QApplication::palette();
+    return palette;
+}
+
+QJsonObject curatedColors(const QString &name)
+{
+    for (const QJsonValue &v : readArray(QStringLiteral(":/themes/curated_themes.json"))) {
+        const QJsonObject o = v.toObject();
+        if (o.value(QStringLiteral("name")).toString() == name)
+            return o.value(QStringLiteral("colors")).toObject();
+    }
+    return {};
 }
 
 } // namespace
@@ -46,10 +146,34 @@ QString blairqtDatabase()
         + QStringLiteral("/blairqt/blairqt/library.sqlite3");
 }
 
+QString blairqtSettings()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        + QStringLiteral("/blairqt/blairqt.conf");
+}
+
+QString blairqtTheme()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/blairqt/blairqt/theme.json");
+}
+
+QString blairqtCustomSites()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/blairqt/blairqt/custom_sources.json");
+}
+
 QString settingsPath()
 {
     return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
         + QStringLiteral("/hoard/hoard.conf");
+}
+
+QString customSitesPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        + QStringLiteral("/hoard/custom_sources.json");
 }
 
 QString cacheDirectory()
@@ -75,59 +199,82 @@ QString mlDirectory()
     return QStringLiteral(HOARD_ML_DIR);
 }
 
-QStringList Source::importCommand() const
+// --- the library -----------------------------------------------------------
+
+bool Setup::hasBlairqt() const
 {
-    switch (kind) {
-    case Kind::Blairqt:
-        return {QStringLiteral("import-library"), QStringLiteral("--blairqt"), path};
-    case Kind::Folder:
-        return {QStringLiteral("import-library"), QStringLiteral("--folder"), path};
-    case Kind::Missing:
-        break;
+    return useBlairqt && QFileInfo(blairqtDatabase()).isFile();
+}
+
+QStringList Setup::importCommand() const
+{
+    if (isEmpty())
+        return {};
+    QStringList command{QStringLiteral("import-library")};
+    if (hasBlairqt())
+        command << QStringLiteral("--blairqt") << blairqtDatabase();
+    else
+        command << QStringLiteral("--no-blairqt");
+    for (const QString &folder : folders)
+        command << QStringLiteral("--folder") << folder;
+    for (const QString &folder : excluded)
+        command << QStringLiteral("--exclude") << folder;
+    // Saved pictures stay in the library even where no source lists them.
+    command << QStringLiteral("--keep") << saveFolder();
+    return command;
+}
+
+QString Setup::describe() const
+{
+    QStringList parts;
+    if (hasBlairqt())
+        parts << QObject::tr("B.LAIR_QT's library");
+    for (const QString &folder : folders)
+        parts << QDir::toNativeSeparators(folder);
+    if (parts.isEmpty())
+        return QObject::tr("no library");
+    QString text = parts.join(QStringLiteral(", "));
+    if (!excluded.isEmpty())
+        text += QObject::tr(" (without %1)").arg(QDir::toNativeSeparators(excluded.join(QStringLiteral(", "))));
+    return text;
+}
+
+Setup setup()
+{
+    const QSettings s = settings();
+    Setup result;
+    result.folders = s.value(kFoldersKey).toStringList();
+    result.excluded = s.value(kExcludedKey).toStringList();
+    const QString old = s.value(kOldFolderKey).toString();
+    // HOARD 0.1 had one folder, which replaced B.LAIR_QT's library.
+    if (!old.isEmpty() && result.folders.isEmpty()) {
+        result.folders = {old};
+        result.useBlairqt = false;
     }
-    return {};
+    result.useBlairqt = s.value(kUseBlairqtKey, result.useBlairqt).toBool();
+    return result;
 }
 
-QString Source::describe() const
+void setSetup(const Setup &setup)
 {
-    switch (kind) {
-    case Kind::Blairqt:
-        return QObject::tr("B.LAIR_QT's library");
-    case Kind::Folder:
-        return QObject::tr("the folder %1").arg(QDir::toNativeSeparators(path));
-    case Kind::Missing:
-        break;
-    }
-    return QObject::tr("no library");
+    store(kUseBlairqtKey, setup.useBlairqt);
+    store(kFoldersKey, cleanPaths(setup.folders));
+    store(kExcludedKey, cleanPaths(setup.excluded));
+    store(kOldFolderKey, QString());
 }
 
-Source source()
+void excludeFolder(const QString &folder)
 {
-    const QString folder = settings().value(kFolderKey).toString();
-    if (!folder.isEmpty())
-        return {Source::Kind::Folder, folder};
-    const QString blairqt = blairqtDatabase();
-    if (QFileInfo(blairqt).isFile())
-        return {Source::Kind::Blairqt, blairqt};
-    return {};
+    Setup current = setup();
+    current.excluded.append(folder);
+    setSetup(current);
 }
 
-void setFolder(const QString &folder)
-{
-    store(kFolderKey, folder.isEmpty() ? QString() : QDir::cleanPath(folder));
-}
-
-QString blairqtSettings()
-{
-    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
-        + QStringLiteral("/blairqt/blairqt.conf");
-}
+// --- saving ----------------------------------------------------------------
 
 QString blairqtDownloadFolder()
 {
-    // Read-only use of QSettings: it writes back only what was changed.
-    const QSettings blairqt(blairqtSettings(), QSettings::IniFormat);
-    QString folder = blairqt.value(QStringLiteral("downloadDir")).toString();
+    QString folder = blairqtSetting(QStringLiteral("downloadDir"));
     if (folder.startsWith(QLatin1String("~/")))
         folder = QDir::homePath() + folder.mid(1);
     if (folder.isEmpty())
@@ -142,9 +289,9 @@ QString saveFolder()
         return chosen;
     if (QFileInfo(blairqtDatabase()).isFile())
         return blairqtDownloadFolder();
-    const Source library = source();
-    if (library.kind == Source::Kind::Folder)
-        return library.path;
+    const Setup library = setup();
+    if (!library.folders.isEmpty())
+        return library.folders.first();
     return QStandardPaths::writableLocation(QStandardPaths::PicturesLocation) + QStringLiteral("/HOARD");
 }
 
@@ -168,6 +315,171 @@ QStringList saveCommand(qint64 imageId)
     return command;
 }
 
+// --- sites -------------------------------------------------------------------
+
+bool Site::supported() const
+{
+    return flavors().contains(flavor);
+}
+
+QStringList flavors()
+{
+    return {QStringLiteral("danbooru"), QStringLiteral("gelbooru"), QStringLiteral("moebooru"),
+            QStringLiteral("e621"), QStringLiteral("philomena"), QStringLiteral("python")};
+}
+
+QVector<Site> sites()
+{
+    QVector<Site> found;
+    const QList<QPair<QString, QString>> lists{{QStringLiteral(":/sources.json"), QStringLiteral("built-in")},
+                                               {blairqtCustomSites(), QStringLiteral("B.LAIR_QT")},
+                                               {customSitesPath(), QStringLiteral("HOARD")}};
+    for (const auto &[path, origin] : lists) {
+        for (const QJsonValue &v : readArray(path)) {
+            const QJsonObject o = v.toObject();
+            Site site{o.value(QStringLiteral("name")).toString(), o.value(QStringLiteral("flavor")).toString(),
+                      o.value(QStringLiteral("baseUrl")).toString(), o.value(QStringLiteral("scriptPath")).toString(),
+                      origin};
+            if (site.name.isEmpty() || site.flavor.isEmpty() || site.baseUrl.isEmpty())
+                continue;
+            bool replaced = false;
+            for (Site &known : found) {
+                if (known.name == site.name) {
+                    known = site;
+                    replaced = true;
+                }
+            }
+            if (!replaced)
+                found.append(site);
+        }
+    }
+    return found;
+}
+
+namespace {
+
+bool writeOwnSites(const QJsonArray &array)
+{
+    QDir().mkpath(QFileInfo(customSitesPath()).absolutePath());
+    QSaveFile file(customSitesPath());
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    file.write(QJsonDocument(array).toJson());
+    return file.commit();
+}
+
+} // namespace
+
+bool addSite(const Site &site)
+{
+    QJsonArray own;
+    for (const QJsonValue &v : readArray(customSitesPath())) {
+        if (v.toObject().value(QStringLiteral("name")).toString() != site.name)
+            own.append(v);
+    }
+    QJsonObject entry{{QStringLiteral("name"), site.name}, {QStringLiteral("flavor"), site.flavor},
+                      {QStringLiteral("baseUrl"), site.baseUrl}};
+    if (!site.scriptPath.isEmpty())
+        entry.insert(QStringLiteral("scriptPath"), site.scriptPath);
+    own.append(entry);
+    return writeOwnSites(own);
+}
+
+bool removeSite(const QString &name)
+{
+    QJsonArray own;
+    for (const QJsonValue &v : readArray(customSitesPath())) {
+        if (v.toObject().value(QStringLiteral("name")).toString() != name)
+            own.append(v);
+    }
+    QStringList chosen = suggestFrom();
+    if (chosen.removeAll(name))
+        setSuggestFrom(chosen);
+    return writeOwnSites(own);
+}
+
+QStringList suggestFrom()
+{
+    const QSettings s = settings();
+    if (!s.contains(kSuggestFromKey))
+        return {QStringLiteral("Danbooru")};
+    return s.value(kSuggestFromKey).toStringList();
+}
+
+void setSuggestFrom(const QStringList &names)
+{
+    QDir().mkpath(QFileInfo(settingsPath()).absolutePath());
+    QSettings s(settingsPath(), QSettings::IniFormat);
+    s.setValue(kSuggestFromKey, names); // an empty list too: "none" is a choice
+    s.sync();
+}
+
+QStringList fetchCommand()
+{
+    QStringList command{QStringLiteral("fetch")};
+    for (const QString &name : suggestFrom())
+        command << QStringLiteral("--source") << name;
+    return command;
+}
+
+// --- theme -------------------------------------------------------------------
+
+QString theme()
+{
+    return settings().value(kThemeKey).toString();
+}
+
+void setTheme(const QString &name)
+{
+    store(kThemeKey, name);
+    applyTheme();
+}
+
+QStringList themeNames()
+{
+    QStringList names;
+    for (const QJsonValue &v : readArray(QStringLiteral(":/themes/curated_themes.json")))
+        names << v.toObject().value(QStringLiteral("name")).toString();
+    return names;
+}
+
+void applyTheme()
+{
+    const QPalette &system = systemPalette();
+    const QString chosen = theme();
+    QJsonObject colors;
+    if (chosen == QLatin1String("blairqt"))
+        colors = readObject(blairqtTheme()).value(QStringLiteral("colors")).toObject();
+    else if (!chosen.isEmpty())
+        colors = curatedColors(chosen);
+    if (colors.isEmpty()) {
+        QApplication::setPalette(system);
+        return;
+    }
+    // From the system palette, so that themes never layer one over another.
+    QPalette palette = system;
+    for (const RoleEntry &entry : kRoles) {
+        const QColor color(colors.value(QLatin1String(entry.key)).toString());
+        if (!color.isValid())
+            continue;
+        palette.setColor(QPalette::Active, entry.role, color);
+        palette.setColor(QPalette::Inactive, entry.role, color);
+        palette.setColor(QPalette::Disabled, entry.role, color);
+    }
+    // Disabled text: halfway between the text and what it is drawn on.
+    palette.setColor(QPalette::Disabled, QPalette::WindowText,
+                     blend(palette.color(QPalette::Active, QPalette::WindowText),
+                           palette.color(QPalette::Active, QPalette::Window)));
+    palette.setColor(QPalette::Disabled, QPalette::Text,
+                     blend(palette.color(QPalette::Active, QPalette::Text), palette.color(QPalette::Active, QPalette::Base)));
+    palette.setColor(QPalette::Disabled, QPalette::ButtonText,
+                     blend(palette.color(QPalette::Active, QPalette::ButtonText),
+                           palette.color(QPalette::Active, QPalette::Button)));
+    QApplication::setPalette(palette);
+}
+
+// --- language ----------------------------------------------------------------
+
 QString language()
 {
     return settings().value(kLanguageKey).toString();
@@ -176,6 +488,35 @@ QString language()
 void setLanguage(const QString &code)
 {
     store(kLanguageKey, code);
+}
+
+QVector<QPair<QString, QString>> languages()
+{
+    return {{QStringLiteral("en"), QStringLiteral("English")},
+            {QStringLiteral("pl"), QStringLiteral("Polski")},
+            {QStringLiteral("de"), QStringLiteral("Deutsch")},
+            {QStringLiteral("da"), QStringLiteral("Dansk")},
+            {QStringLiteral("ru"), QStringLiteral("Русский")}};
+}
+
+QString effectiveLanguage()
+{
+    QString chosen = language();
+    if (chosen == QLatin1String("blairqt"))
+        chosen = blairqtSetting(QStringLiteral("language"));
+    for (const auto &[code, name] : languages()) {
+        if (code == chosen)
+            return code;
+    }
+    // The system's first language HOARD speaks; English otherwise.
+    for (const QString &ui : QLocale::system().uiLanguages()) {
+        const QString code = ui.section(QLatin1Char('-'), 0, 0).section(QLatin1Char('_'), 0, 0).toLower();
+        for (const auto &[known, name] : languages()) {
+            if (known == code)
+                return code;
+        }
+    }
+    return QStringLiteral("en");
 }
 
 } // namespace Library
