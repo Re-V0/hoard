@@ -1,0 +1,9 @@
+build/
+__pycache__/
+*.pyc
+compile_commands.json
+.cache/
+# Model weights and local databases never go into the repository.
+*.pt
+*.onnx
+*.sqlite3

@@ -1,0 +1,186 @@
+// Copyright (c) 2026 re-v0
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include "PinStore.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QStandardPaths>
+#include <QUuid>
+#include <cstring>
+
+namespace {
+
+// float32 little-endian, as numpy writes "<f4"; this program targets
+// little-endian machines only.
+std::vector<float> floatsFromBlob(const QByteArray &blob)
+{
+    std::vector<float> values(size_t(blob.size()) / sizeof(float));
+    std::memcpy(values.data(), blob.constData(), values.size() * sizeof(float));
+    return values;
+}
+
+// The schema is plain SQL; Qt runs one statement per exec(), so the file is
+// split at semicolons, after its comment lines are dropped.
+QStringList schemaStatements()
+{
+    QFile file(QStringLiteral(":/schema.sql"));
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    QStringList lines;
+    for (const QString &line : QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'))) {
+        if (!line.trimmed().startsWith(QStringLiteral("--")))
+            lines.append(line.section(QStringLiteral("--"), 0, 0));
+    }
+    QStringList statements;
+    for (const QString &statement : lines.join(QLatin1Char('\n')).split(QLatin1Char(';'))) {
+        if (!statement.trimmed().isEmpty())
+            statements.append(statement.trimmed());
+    }
+    return statements;
+}
+
+} // namespace
+
+PinStore::PinStore()
+    : m_connection(QStringLiteral("pinfeed-") + QUuid::createUuid().toString(QUuid::WithoutBraces))
+{
+}
+
+PinStore::~PinStore()
+{
+    m_db.close();
+    m_db = QSqlDatabase();
+    QSqlDatabase::removeDatabase(m_connection);
+}
+
+QString PinStore::defaultPath()
+{
+    const QString fromEnv = qEnvironmentVariable("PINFEED_DB");
+    if (!fromEnv.isEmpty())
+        return fromEnv;
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/pins.sqlite3");
+}
+
+bool PinStore::open(const QString &path)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    m_db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connection);
+    m_db.setDatabaseName(path);
+    if (!m_db.open()) {
+        m_error = m_db.lastError().text();
+        return false;
+    }
+    QSqlQuery q(m_db);
+    const QStringList statements = schemaStatements();
+    if (statements.isEmpty()) {
+        m_error = QStringLiteral("the schema is missing from the program");
+        return false;
+    }
+    for (const QString &statement : statements) {
+        if (!q.exec(statement)) {
+            m_error = q.lastError().text();
+            return false;
+        }
+    }
+    return reload();
+}
+
+bool PinStore::reload()
+{
+    m_pins.clear();
+    m_vectors = Matrix();
+    m_taste = Taste();
+    m_interests = Matrix();
+    m_pinOfRow.clear();
+
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral(
+        "SELECT images.id, kind, source, post_id, local_path, thumb_path, post_url, tags, rating, width, height,"
+        "       feedback.verdict, embeddings.vector"
+        " FROM images"
+        " LEFT JOIN feedback ON feedback.image_id = images.id"
+        " LEFT JOIN embeddings ON embeddings.image_id = images.id AND embeddings.model = :model"
+        " ORDER BY images.id DESC"));
+    q.bindValue(QStringLiteral(":model"), QString::fromLatin1(kModel));
+    if (!q.exec()) {
+        m_error = q.lastError().text();
+        return false;
+    }
+    while (q.next()) {
+        Pin pin;
+        pin.id = q.value(0).toLongLong();
+        pin.kind = q.value(1).toString();
+        pin.source = q.value(2).toString();
+        pin.postId = q.value(3).toString();
+        pin.localPath = q.value(4).toString();
+        pin.thumbPath = q.value(5).toString();
+        pin.postUrl = q.value(6).toString();
+        pin.tags = q.value(7).toString();
+        pin.rating = q.value(8).toString();
+        pin.width = q.value(9).toInt();
+        pin.height = q.value(10).toInt();
+        pin.verdict = q.value(11).toInt();
+        const QByteArray blob = q.value(12).toByteArray();
+        if (!blob.isEmpty()) {
+            const std::vector<float> values = floatsFromBlob(blob);
+            if (m_vectors.dim == 0)
+                m_vectors.dim = int(values.size());
+            if (int(values.size()) == m_vectors.dim) {
+                pin.vectorRow = m_vectors.rows();
+                m_vectors.append(values.data());
+                m_pinOfRow.insert(pin.vectorRow, int(m_pins.size()));
+            }
+        }
+        m_pins.append(pin);
+    }
+
+    q.prepare(QStringLiteral("SELECT weights, bias FROM taste WHERE model = :model"));
+    q.bindValue(QStringLiteral(":model"), QString::fromLatin1(kModel));
+    if (q.exec() && q.next()) {
+        m_taste.weights = floatsFromBlob(q.value(0).toByteArray());
+        m_taste.bias = q.value(1).toFloat();
+    }
+
+    q.prepare(QStringLiteral("SELECT centroid FROM clusters WHERE model = :model ORDER BY size DESC, idx"));
+    q.bindValue(QStringLiteral(":model"), QString::fromLatin1(kModel));
+    if (q.exec()) {
+        while (q.next()) {
+            const std::vector<float> centroid = floatsFromBlob(q.value(0).toByteArray());
+            if (m_interests.dim == 0)
+                m_interests.dim = int(centroid.size());
+            if (int(centroid.size()) == m_interests.dim)
+                m_interests.append(centroid.data());
+        }
+    }
+    return true;
+}
+
+bool PinStore::setVerdict(int pinIndex, int verdict)
+{
+    if (pinIndex < 0 || pinIndex >= m_pins.size())
+        return false;
+    QSqlQuery q(m_db);
+    if (verdict == 0) {
+        q.prepare(QStringLiteral("DELETE FROM feedback WHERE image_id = :id"));
+    } else {
+        q.prepare(QStringLiteral("INSERT OR REPLACE INTO feedback (image_id, verdict, at) VALUES (:id, :verdict, :at)"));
+        q.bindValue(QStringLiteral(":verdict"), verdict > 0 ? 1 : -1);
+        q.bindValue(QStringLiteral(":at"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+    }
+    q.bindValue(QStringLiteral(":id"), m_pins.at(pinIndex).id);
+    if (!q.exec()) {
+        m_error = q.lastError().text();
+        return false;
+    }
+    m_pins[pinIndex].verdict = verdict > 0 ? 1 : (verdict < 0 ? -1 : 0);
+    return true;
+}

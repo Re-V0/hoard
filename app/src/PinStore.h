@@ -1,0 +1,59 @@
+// Copyright (c) 2026 re-v0
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#pragma once
+
+#include "Pin.h"
+
+#include <QHash>
+#include <QSqlDatabase>
+#include <QString>
+#include <QVector>
+
+// The app's side of the database the ML half fills (../schema.sql). It
+// reads everything into memory once - a few thousand vectors of 512 floats
+// are a few megabytes - and writes only the user's verdicts.
+class PinStore {
+public:
+    // The embedding model the app reads vectors of.
+    static constexpr const char *kModel = "clip-vit-b32";
+
+    PinStore();
+    ~PinStore();
+    PinStore(const PinStore &) = delete;
+    PinStore &operator=(const PinStore &) = delete;
+
+    // $PINFEED_DB, or pins.sqlite3 in the app's data folder.
+    static QString defaultPath();
+
+    // Creates the file and the tables when they are missing.
+    bool open(const QString &path);
+    QString lastError() const { return m_error; }
+
+    // Reads pins, vectors, the taste model and the interests again.
+    bool reload();
+
+    const QVector<Pin> &pins() const { return m_pins; }
+    const Matrix &vectors() const { return m_vectors; }
+    const Taste &taste() const { return m_taste; }
+    const Matrix &interests() const { return m_interests; }
+    // Index into pins() of a vector row, or -1.
+    int pinOfRow(int row) const { return m_pinOfRow.value(row, -1); }
+
+    // +1, -1, or 0 to forget what was said. Updates pins() too.
+    bool setVerdict(int pinIndex, int verdict);
+
+private:
+    QSqlDatabase m_db;
+    QString m_connection;
+    QString m_error;
+    QVector<Pin> m_pins;
+    Matrix m_vectors;
+    Taste m_taste;
+    Matrix m_interests;
+    QHash<int, int> m_pinOfRow;
+};

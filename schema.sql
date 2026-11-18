@@ -1,0 +1,67 @@
+-- Copyright (c) 2026 re-v0
+-- SPDX-License-Identifier: MPL-2.0
+--
+-- The contract between the two halves: the Python side (ml/) fills
+-- images and embeddings and trains the taste model; the C++ app reads
+-- them, shows the board and writes feedback. Both apply this file on
+-- start, so every statement must be safe to run again.
+
+PRAGMA foreign_keys = ON;
+
+-- Everything the board can show: downloaded files ("library") and posts
+-- fetched from a booru that are not downloaded ("candidate").
+CREATE TABLE IF NOT EXISTS images (
+    id          INTEGER PRIMARY KEY,
+    kind        TEXT NOT NULL CHECK (kind IN ('library', 'candidate')),
+    source      TEXT NOT NULL,          -- "Danbooru", "folder", ...
+    post_id     TEXT,                   -- the site's id, when there is one
+    local_path  TEXT,                   -- the file itself (library)
+    thumb_path  TEXT,                   -- a cached preview (candidates)
+    post_url    TEXT,                   -- the post's page on the site
+    width       INTEGER NOT NULL DEFAULT 0,  -- of the image shown, for layout
+    height      INTEGER NOT NULL DEFAULT 0,
+    tags        TEXT NOT NULL DEFAULT '',     -- space-separated
+    rating      TEXT NOT NULL DEFAULT '',
+    added_at    TEXT NOT NULL,
+    UNIQUE (source, post_id),
+    UNIQUE (local_path)
+);
+
+-- One vector per image and model: float32, little-endian, L2-normalised,
+-- so the dot product of two is their cosine similarity.
+CREATE TABLE IF NOT EXISTS embeddings (
+    image_id    INTEGER NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+    model       TEXT NOT NULL,
+    vector      BLOB NOT NULL,
+    PRIMARY KEY (image_id, model)
+);
+
+-- What the user said about an image: +1 like, -1 "not for me".
+CREATE TABLE IF NOT EXISTS feedback (
+    image_id    INTEGER PRIMARY KEY REFERENCES images(id) ON DELETE CASCADE,
+    verdict     INTEGER NOT NULL CHECK (verdict IN (-1, 1)),
+    at          TEXT NOT NULL
+);
+
+-- The taste model: a logistic regression over the embeddings.
+-- score(x) = sigmoid(weights . x + bias)
+CREATE TABLE IF NOT EXISTS taste (
+    model       TEXT PRIMARY KEY,
+    weights     BLOB NOT NULL,          -- float32 like a vector
+    bias        REAL NOT NULL,
+    positives   INTEGER NOT NULL,
+    negatives   INTEGER NOT NULL,
+    trained_at  TEXT NOT NULL
+);
+
+-- Groups of what the user likes (k-means over the liked vectors). The feed
+-- draws from each, so one big interest does not crowd out the others.
+CREATE TABLE IF NOT EXISTS clusters (
+    model       TEXT NOT NULL,
+    idx         INTEGER NOT NULL,
+    centroid    BLOB NOT NULL,          -- float32, L2-normalised
+    size        INTEGER NOT NULL,
+    PRIMARY KEY (model, idx)
+);
+
+PRAGMA user_version = 1;
