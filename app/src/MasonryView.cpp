@@ -8,6 +8,8 @@
 #include "MasonryView.h"
 
 #include <QContextMenuEvent>
+#include <QHelpEvent>
+#include <QKeyEvent>
 #include <QFutureWatcher>
 #include <QImage>
 #include <QImageReader>
@@ -15,8 +17,10 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QScrollBar>
+#include <QToolTip>
 #include <QtConcurrent/QtConcurrent>
 #include <algorithm>
+#include <optional>
 
 namespace {
 
@@ -25,6 +29,48 @@ constexpr int kRadius = 14;
 constexpr int kPreloadPx = 800;
 // Above this many pictures in memory, those off screen are dropped.
 constexpr int kMaxPictures = 400;
+// The round buttons on a card under the mouse.
+constexpr int kButton = 34;
+constexpr int kButtonGap = 8;
+constexpr int kButtonMargin = 10;
+
+// The symbols of the buttons, drawn in a 16 x 16 box.
+QPainterPath heart()
+{
+    QPainterPath path(QPointF(8, 13.8));
+    path.cubicTo(2, 9.8, 0.6, 6.2, 2.8, 3.6);
+    path.cubicTo(4.8, 1.4, 7.4, 2.4, 8, 4.6);
+    path.cubicTo(8.6, 2.4, 11.2, 1.4, 13.2, 3.6);
+    path.cubicTo(15.4, 6.2, 14, 9.8, 8, 13.8);
+    return path;
+}
+
+void drawSymbol(QPainter &painter, MasonryView::CardAction action, bool on, const QColor &colour)
+{
+    QPen pen(colour, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    painter.setPen(pen);
+    painter.setBrush(Qt::NoBrush);
+    switch (action) {
+    case MasonryView::CardAction::Like:
+        if (on)
+            painter.setBrush(colour);
+        painter.drawPath(heart());
+        break;
+    case MasonryView::CardAction::Hide:
+        painter.drawLine(QPointF(4, 4), QPointF(12, 12));
+        painter.drawLine(QPointF(12, 4), QPointF(4, 12));
+        break;
+    case MasonryView::CardAction::Save:
+        painter.drawLine(QPointF(8, 1.8), QPointF(8, 10));
+        painter.drawPolyline(QPolygonF({QPointF(4.6, 6.8), QPointF(8, 10.2), QPointF(11.4, 6.8)}));
+        painter.drawPolyline(QPolygonF({QPointF(2.2, 10.5), QPointF(2.2, 14), QPointF(13.8, 14), QPointF(13.8, 10.5)}));
+        break;
+    case MasonryView::CardAction::Copy:
+        painter.drawRoundedRect(QRectF(5.5, 5.5, 8.5, 8.5), 1.6, 1.6);
+        painter.drawPolyline(QPolygonF({QPointF(3.2, 10.5), QPointF(2, 10.5), QPointF(2, 2), QPointF(10.5, 2), QPointF(10.5, 3.2)}));
+        break;
+    }
+}
 
 QImage loadScaled(const QString &path, const QSize &size)
 {
@@ -79,6 +125,103 @@ MasonryView::MasonryView(QWidget *parent)
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     viewport()->setMouseTracking(true);
     verticalScrollBar()->setSingleStep(40);
+    setFocusPolicy(Qt::StrongFocus);
+}
+
+QVector<MasonryView::CardAction> MasonryView::actionsFor(const Pin &pin)
+{
+    QVector<CardAction> actions{CardAction::Like};
+    if (!pin.isLibrary()) {
+        actions.append(CardAction::Hide);
+        if (!pin.postId.isEmpty())
+            actions.append(CardAction::Save);
+    }
+    actions.append(CardAction::Copy);
+    return actions;
+}
+
+QString MasonryView::actionText(CardAction action, const Pin &pin)
+{
+    switch (action) {
+    case CardAction::Like:
+        return pin.verdict > 0 ? tr("Liked - click to take it back (L)") : tr("Like (L)");
+    case CardAction::Hide:
+        return tr("Not for me (X)");
+    case CardAction::Save:
+        return tr("Save to the library (S)");
+    case CardAction::Copy:
+        return tr("Copy the picture (Ctrl+C)");
+    }
+    return {};
+}
+
+QRect MasonryView::actionRect(int pinIndex, CardAction action) const
+{
+    const int item = int(m_items.indexOf(pinIndex));
+    if (item < 0 || !m_pins)
+        return {};
+    const QVector<CardAction> actions = actionsFor(m_pins->at(pinIndex));
+    const int which = int(actions.indexOf(action));
+    const QRect card = cardRect(item);
+    const int row = int(actions.size()) * kButton + int(actions.size() - 1) * kButtonGap;
+    if (which < 0 || card.width() < row + 2 * kButtonMargin || card.height() < kButton + 2 * kButtonMargin)
+        return {};
+    const int left = card.right() - kButtonMargin - row + 1;
+    return QRect(left + which * (kButton + kButtonGap), card.bottom() - kButtonMargin - kButton + 1, kButton, kButton);
+}
+
+int MasonryView::buttonAt(int pinIndex, const QPoint &viewportPos) const
+{
+    if (pinIndex < 0)
+        return -1;
+    const QVector<CardAction> actions = actionsFor(m_pins->at(pinIndex));
+    for (int i = 0; i < actions.size(); ++i) {
+        const QRect button = actionRect(pinIndex, actions.at(i));
+        // Round buttons: the corners of the square are the picture.
+        if (!button.isEmpty() && QLineF(button.center(), viewportPos).length() <= kButton / 2.0 + 1)
+            return i;
+    }
+    return -1;
+}
+
+void MasonryView::paintButtons(QPainter &painter, const Pin &pin, const QRect &) const
+{
+    const int pinIndex = m_hovered;
+    const QVector<CardAction> actions = actionsFor(pin);
+    for (int i = 0; i < actions.size(); ++i) {
+        const CardAction action = actions.at(i);
+        const QRect button = actionRect(pinIndex, action);
+        if (button.isEmpty())
+            continue;
+        const bool liked = action == CardAction::Like && pin.verdict > 0;
+        const bool hot = i == m_hoveredButton;
+        painter.save();
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(liked ? QColor(0xe0, 0x1b, 0x24) : QColor(255, 255, 255, hot ? 255 : 225));
+        painter.drawEllipse(hot ? button.adjusted(-2, -2, 2, 2) : button);
+        painter.translate(button.center() - QPointF(8, 8) + QPointF(0.5, 0.5));
+        drawSymbol(painter, action, liked, liked ? Qt::white : QColor(0x24, 0x1f, 0x31));
+        painter.restore();
+    }
+
+    // A click anywhere else on the card: say so in the corner.
+    const QString hint = tr("More like this");
+    QFont font = painter.font();
+    font.setBold(true);
+    painter.save();
+    painter.setFont(font);
+    const int item = int(m_items.indexOf(pinIndex));
+    const QRect card = cardRect(item);
+    const QRect box = QFontMetrics(font).boundingRect(hint).adjusted(-9, -5, 9, 5);
+    if (box.width() + 16 < card.width() && card.height() > 2 * (kButton + kButtonMargin) + box.height()) {
+        const QRect placed(card.left() + 8, card.top() + 8, box.width(), box.height());
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(0, 0, 0, 160));
+        painter.drawRoundedRect(placed, placed.height() / 2.0, placed.height() / 2.0);
+        painter.setPen(Qt::white);
+        painter.drawText(placed, Qt::AlignCenter, hint);
+    }
+    painter.restore();
 }
 
 void MasonryView::setItems(const QVector<Pin> *pins, const QVector<int> &items, const QString &emptyText)
@@ -87,6 +230,7 @@ void MasonryView::setItems(const QVector<Pin> *pins, const QVector<int> &items, 
     m_items = items;
     m_emptyText = emptyText;
     m_hovered = -1;
+    m_hoveredButton = -1;
     // Pictures stay cached by pin id; only those of another size reload.
     ++m_generation;
     m_loading.clear();
@@ -108,6 +252,7 @@ void MasonryView::removePin(int pinIndex)
         return;
     m_items.removeAt(item);
     m_hovered = -1;
+    m_hoveredButton = -1;
     relayout();
 }
 
@@ -230,7 +375,7 @@ void MasonryView::paintEvent(QPaintEvent *)
             painter.fillRect(target, palette().alternateBase());
             if (m_failed.contains(pin.id)) {
                 painter.setPen(palette().color(QPalette::PlaceholderText));
-                painter.drawText(target, Qt::AlignCenter, tr("brak obrazu"));
+                painter.drawText(target, Qt::AlignCenter, tr("no picture"));
             }
         }
         if (pinIndex == m_hovered)
@@ -240,7 +385,7 @@ void MasonryView::paintEvent(QPaintEvent *)
         // Badges: what is already kept, and what was liked.
         QStringList badges;
         if (pin.isLibrary())
-            badges << tr("masz");
+            badges << tr("yours");
         if (pin.verdict > 0)
             badges << QStringLiteral("♥");
         if (!badges.isEmpty()) {
@@ -256,6 +401,8 @@ void MasonryView::paintEvent(QPaintEvent *)
             painter.setPen(Qt::white);
             painter.drawText(placed, Qt::AlignCenter, text);
         }
+        if (pinIndex == m_hovered)
+            paintButtons(painter, pin, target);
     }
 
     if (m_pictures.size() > kMaxPictures) {
@@ -270,28 +417,84 @@ void MasonryView::paintEvent(QPaintEvent *)
 
 void MasonryView::mouseMoveEvent(QMouseEvent *event)
 {
-    const int pin = pinAt(event->position().toPoint());
-    if (pin != m_hovered) {
+    const QPoint pos = event->position().toPoint();
+    const int pin = pinAt(pos);
+    const int button = buttonAt(pin, pos);
+    if (pin != m_hovered || button != m_hoveredButton) {
         m_hovered = pin;
+        m_hoveredButton = button;
         viewport()->setCursor(pin >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
         viewport()->update();
     }
+    // The keys act on the card under the mouse.
+    if (pin >= 0 && !hasFocus() && window()->isActiveWindow())
+        setFocus(Qt::MouseFocusReason);
 }
 
 void MasonryView::leaveEvent(QEvent *event)
 {
     QAbstractScrollArea::leaveEvent(event);
     m_hovered = -1;
+    m_hoveredButton = -1;
     viewport()->update();
 }
 
 void MasonryView::mouseReleaseEvent(QMouseEvent *event)
 {
-    if (event->button() == Qt::LeftButton) {
-        const int pin = pinAt(event->position().toPoint());
-        if (pin >= 0)
-            emit pinActivated(pin);
+    if (event->button() != Qt::LeftButton)
+        return;
+    const QPoint pos = event->position().toPoint();
+    const int pin = pinAt(pos);
+    if (pin < 0)
+        return;
+    const int button = buttonAt(pin, pos);
+    if (button >= 0)
+        emit pinAction(pin, actionsFor(m_pins->at(pin)).at(button));
+    else
+        emit pinActivated(pin);
+}
+
+void MasonryView::keyPressEvent(QKeyEvent *event)
+{
+    if (m_hovered >= 0 && m_pins) {
+        std::optional<CardAction> action;
+        if (event->matches(QKeySequence::Copy))
+            action = CardAction::Copy;
+        else if (event->modifiers() == Qt::NoModifier || event->modifiers() == Qt::KeypadModifier) {
+            switch (event->key()) {
+            case Qt::Key_L: action = CardAction::Like; break;
+            case Qt::Key_X:
+            case Qt::Key_Delete: action = CardAction::Hide; break;
+            case Qt::Key_S: action = CardAction::Save; break;
+            default: break;
+            }
+        }
+        if (action && actionsFor(m_pins->at(m_hovered)).contains(*action)) {
+            emit pinAction(m_hovered, *action);
+            event->accept();
+            return;
+        }
     }
+    QAbstractScrollArea::keyPressEvent(event);
+}
+
+bool MasonryView::viewportEvent(QEvent *event)
+{
+    if (event->type() == QEvent::ToolTip && m_pins) {
+        auto *help = static_cast<QHelpEvent *>(event);
+        const int pin = pinAt(help->pos());
+        const int button = buttonAt(pin, help->pos());
+        if (button >= 0) {
+            const Pin &p = m_pins->at(pin);
+            QToolTip::showText(help->globalPos(), actionText(actionsFor(p).at(button), p), viewport(),
+                               actionRect(pin, actionsFor(p).at(button)));
+        } else {
+            QToolTip::hideText();
+            event->ignore();
+        }
+        return true;
+    }
+    return QAbstractScrollArea::viewportEvent(event);
 }
 
 void MasonryView::contextMenuEvent(QContextMenuEvent *event)

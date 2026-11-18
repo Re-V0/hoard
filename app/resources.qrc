@@ -2,5 +2,6 @@
 <RCC version="1.0">
     <qresource prefix="/">
         <file alias="schema.sql">../schema.sql</file>
+        <file alias="icons/io.gitlab.re_v0.Hoard.svg">../data/icons/hicolor/scalable/apps/io.gitlab.re_v0.Hoard.svg</file>
     </qresource>
 </RCC>

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Copyright (c) 2026 re-v0, MPL-2.0. HOARD: a content cat, smoking. -->
+  <rect width="128" height="128" rx="24" fill="#000000"/>
+  <g transform="translate(64 66) scale(0.86) translate(-64 -66)">
+  <g stroke="#241f31" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round">
+    <!-- ears, behind the head -->
+    <path d="M23 70 L29 18 L60 42 Z" fill="#f6f5f4"/>
+    <path d="M105 70 L99 18 L68 42 Z" fill="#f6f5f4"/>
+    <path d="M30 56 L33 28 L50 42 Z" fill="#c0bfbc" stroke="none"/>
+    <path d="M98 56 L95 28 L78 42 Z" fill="#c0bfbc" stroke="none"/>
+    <!-- head -->
+    <ellipse cx="64" cy="76" rx="45" ry="37" fill="#f6f5f4"/>
+    <!-- eyes shut with pleasure -->
+    <path d="M37 69 Q44 59 51 69" fill="none"/>
+    <path d="M77 69 Q84 59 91 69" fill="none"/>
+    <!-- whiskers -->
+    <path d="M24 80 L39 82 M25 90 L39 88" fill="none" stroke-width="3.5"/>
+    <path d="M104 80 L89 82" fill="none" stroke-width="3.5"/>
+    <!-- nose and mouth -->
+    <path d="M60 83 H68 L64 88 Z" fill="#241f31" stroke-width="2.5"/>
+    <path d="M64 88 V91" fill="none" stroke-width="3"/>
+    <path d="M52 92 Q64 89 76 92 Q75 106 64 106 Q53 106 52 92 Z" fill="#241f31" stroke-width="3.5"/>
+    <path d="M57 102 Q64 96 71 102 Q64 106 57 102 Z" fill="#f66151" stroke="none"/>
+    <!-- the cigarette, from the corner of the mouth -->
+    <g transform="rotate(12 72 95)" stroke-width="3">
+      <rect x="70" y="92" width="44" height="7" rx="1.5" fill="#ffffff"/>
+      <rect x="70" y="92" width="13" height="7" rx="1.5" fill="#e5a50a"/>
+      <rect x="109" y="92" width="5" height="7" rx="1.5" fill="#ff7800"/>
+    </g>
+  </g>
+  <!-- smoke -->
+  <path d="M116 96 Q123 87 116 78 Q109 69 117 59 Q124 50 117 41" fill="none" stroke="#c0bfbc" stroke-width="4" stroke-linecap="round" opacity="0.9"/>
+  <circle cx="121" cy="32" r="2.5" fill="#c0bfbc" opacity="0.7"/>
+  </g>
+</svg>

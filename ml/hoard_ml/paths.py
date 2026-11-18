@@ -5,7 +5,7 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Where things live. PINFEED_DB and PINFEED_CACHE override the defaults,
+"""Where things live. HOARD_DB and HOARD_CACHE override the defaults,
 so the tests (and experiments) never touch the real database."""
 
 import os
@@ -21,15 +21,15 @@ def _xdg(name: str, fallback: str) -> Path:
 
 
 def database_path() -> Path:
-    if os.environ.get("PINFEED_DB"):
-        return Path(os.environ["PINFEED_DB"])
-    return _xdg("XDG_DATA_HOME", ".local/share") / "pinfeed" / "pins.sqlite3"
+    if os.environ.get("HOARD_DB"):
+        return Path(os.environ["HOARD_DB"])
+    return _xdg("XDG_DATA_HOME", ".local/share") / "hoard" / "hoard.sqlite3"
 
 
 def cache_dir() -> Path:
-    if os.environ.get("PINFEED_CACHE"):
-        return Path(os.environ["PINFEED_CACHE"])
-    return _xdg("XDG_CACHE_HOME", ".cache") / "pinfeed"
+    if os.environ.get("HOARD_CACHE"):
+        return Path(os.environ["HOARD_CACHE"])
+    return _xdg("XDG_CACHE_HOME", ".cache") / "hoard"
 
 
 def model_dir() -> Path:

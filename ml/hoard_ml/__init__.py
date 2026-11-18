@@ -5,6 +5,6 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""The machine-learning half of pinfeed: embeds images, fetches candidates
+"""The machine-learning half of hoard: embeds images, fetches candidates
 from a booru and trains the taste model. Everything it knows goes into the
 SQLite database described by ../schema.sql, which the C++ app reads."""

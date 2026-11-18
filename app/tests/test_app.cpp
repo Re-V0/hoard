@@ -7,17 +7,26 @@
 
 // Tests of the C++ half: the layout, the ranking, the database as the
 // Python half writes it, and the window driven offscreen. No network.
+#include "Library.h"
 #include "MainWindow.h"
 #include "MasonryView.h"
 #include "PinStore.h"
 #include "Ranker.h"
 
 #include <QApplication>
+#include <QClipboard>
+#include <QKeyEvent>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QScrollBar>
+#include <QTranslator>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFileInfo>
+#include <QMenu>
+#include <QToolButton>
 #include <QImage>
-#include <QScrollBar>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -324,7 +333,7 @@ void testStore()
 {
     begin("The database as the Python half writes it");
     QTemporaryDir dir;
-    const QString path = dir.filePath(QStringLiteral("pins.sqlite3"));
+    const QString path = dir.filePath(QStringLiteral("hoard.sqlite3"));
 
     {
         PinStore empty;
@@ -378,7 +387,7 @@ void testWindow()
 {
     begin("The window, offscreen");
     QTemporaryDir dir;
-    const QString path = dir.filePath(QStringLiteral("pins.sqlite3"));
+    const QString path = dir.filePath(QStringLiteral("hoard.sqlite3"));
     {
         PinStore create;
         create.open(path);
@@ -405,6 +414,7 @@ void testWindow()
     conf.close();
 
     MainWindow window(path);
+    window.pythonHook = [](const QList<QStringList> &) {};
     window.resize(1000, 800);
     window.show();
     MasonryView *board = window.board();
@@ -443,6 +453,225 @@ void testWindow()
           board->pinAt(board->layout().cards.first().center()) == board->items().first());
 }
 
+
+// A file of a few bytes where HOARD looks for something.
+void touch(const QString &path)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    check("a stand-in file is written", file.open(QIODevice::WriteOnly) && file.write("x") == 1, path);
+}
+
+void testLibrarySource()
+{
+    begin("Where the pictures come from");
+    QFile::remove(Library::settingsPath());
+    QFile::remove(Library::blairqtDatabase());
+    QFile::remove(Library::modelFile());
+
+    check("without B.LAIR_QT and a folder there is nothing", Library::source().kind == Library::Source::Kind::Missing
+              && Library::source().importCommand().isEmpty());
+    touch(Library::blairqtDatabase());
+    const Library::Source blairqt = Library::source();
+    check("B.LAIR_QT's library is the default", blairqt.kind == Library::Source::Kind::Blairqt
+              && blairqt.importCommand() == QStringList{QStringLiteral("import-library"), QStringLiteral("--blairqt"),
+                                                        Library::blairqtDatabase()},
+          blairqt.importCommand().join(QLatin1Char(' ')));
+    Library::setFolder(QStringLiteral("/pictures/kept/"));
+    check("a folder the user chose comes first", Library::source().kind == Library::Source::Kind::Folder
+              && Library::source().importCommand().last() == QLatin1String("/pictures/kept"));
+    check("and is kept in HOARD's own settings", QFileInfo(Library::settingsPath()).isFile()
+              && Library::settingsPath().endsWith(QLatin1String("/hoard/hoard.conf")));
+    Library::setFolder({});
+    check("no folder goes back to B.LAIR_QT", Library::source().kind == Library::Source::Kind::Blairqt);
+    check("the Python half is found", QFileInfo(Library::mlDirectory() + QStringLiteral("/hoard_ml/__main__.py")).isFile(),
+          Library::mlDirectory());
+
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("hoard.sqlite3"));
+    MainWindow window(path);
+    window.pythonHook = [](const QList<QStringList> &) {};
+    int folderAsked = 0, modelAsked = 0;
+    QString folderAnswer;
+    bool modelAnswer = false;
+    window.askForFolder = [&]() { ++folderAsked; return folderAnswer; };
+    window.askToDownloadModel = [&]() { ++modelAsked; return modelAnswer; };
+
+    check("without the model, a no to the download plans nothing", window.plan(true).isEmpty() && modelAsked == 1);
+    modelAnswer = true;
+    const QList<QStringList> full = window.plan(true);
+    const QList<QStringList> expected{
+        {QStringLiteral("import-library"), QStringLiteral("--blairqt"), Library::blairqtDatabase()},
+        {QStringLiteral("fetch")}, {QStringLiteral("fetch-model")}, {QStringLiteral("embed")}, {QStringLiteral("train")}};
+    check("a yes downloads it before the vectors", full == expected);
+    touch(Library::modelFile());
+    check("with the model there, nothing is asked", window.plan(false).size() == 3 && modelAsked == 2);
+    check("no folder was asked for while B.LAIR_QT is there", folderAsked == 0);
+
+    QFile::remove(Library::blairqtDatabase());
+    check("without B.LAIR_QT a folder is asked for, and a no plans nothing",
+          window.plan(false).isEmpty() && folderAsked == 1);
+    folderAnswer = dir.path();
+    const QList<QStringList> fromFolder = window.plan(false);
+    check("the chosen folder is imported", !fromFolder.isEmpty()
+              && fromFolder.first() == QStringList{QStringLiteral("import-library"), QStringLiteral("--folder"), dir.path()});
+    check("and remembered", Library::source().kind == Library::Source::Kind::Folder && window.plan(false).size() == 3
+              && folderAsked == 2);
+
+    Library::setFolder({});
+    folderAnswer.clear();
+    const int before = folderAsked;
+    QCoreApplication::processEvents();
+    check("an empty board asks for the library once it is up", folderAsked == before + 1,
+          QString::number(folderAsked - before));
+
+    auto *menu = window.findChild<QToolButton *>(QStringLiteral("primaryMenu"));
+    bool about = false;
+    if (menu && menu->menu()) {
+        for (QAction *action : menu->menu()->actions())
+            about = about || action->text() == QLatin1String("About HOARD");
+    }
+    check("the primary menu has About", about);
+    check("the window has HOARD's icon", !window.windowIcon().isNull());
+
+    QFile::remove(Library::settingsPath());
+    QFile::remove(Library::modelFile());
+}
+
+void click(QWidget *viewport, const QPoint &pos)
+{
+    QMouseEvent move(QEvent::MouseMove, pos, viewport->mapToGlobal(pos), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(viewport, &move);
+    QMouseEvent press(QEvent::MouseButtonPress, pos, viewport->mapToGlobal(pos), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(viewport, &press);
+    QMouseEvent release(QEvent::MouseButtonRelease, pos, viewport->mapToGlobal(pos), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(viewport, &release);
+}
+
+void testCards()
+{
+    begin("The buttons on a card, the keys, undo, the clipboard, saving");
+    QFile::remove(Library::settingsPath());
+    QFile::remove(Library::blairqtDatabase());
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("hoard.sqlite3"));
+    {
+        PinStore create;
+        create.open(path);
+    }
+    std::mt19937 random(5);
+    QString keptFile;
+    {
+        FakeMl ml(path);
+        keptFile = picture(dir, QStringLiteral("kept.png"), QSize(300, 400), Qt::red);
+        ml.image(QStringLiteral("library"), keptFile, 300, 400, unit(8, 0, 0.05f, random));
+        for (int i = 0; i < 6; ++i) {
+            ml.image(QStringLiteral("candidate"), picture(dir, QStringLiteral("c%1.png").arg(i), QSize(300, 300), Qt::blue),
+                     300, 300, unit(8, 0, 0.3f, random));
+        }
+        QSqlQuery q(ml.db);
+        q.exec(QStringLiteral("UPDATE images SET source = 'Danbooru', post_id = id, post_url = 'https://d/posts/' || id"
+                              " WHERE kind = 'candidate'"));
+    }
+
+    MainWindow window(path);
+    QList<QStringList> ran;
+    window.pythonHook = [&ran](const QList<QStringList> &commands) { ran.append(commands); };
+    window.resize(1000, 800);
+    window.show();
+    QCoreApplication::processEvents();
+    MasonryView *board = window.board();
+    QWidget *viewport = board->viewport();
+    const int first = board->items().value(0, -1);
+    check("the feed has candidates", first >= 0 && !window.store().pins().at(first).isLibrary());
+    if (first < 0)
+        return;
+
+    using Action = MasonryView::CardAction;
+    const Pin &kept = window.store().pins().at(window.store().indexOfId(1));
+    check("a candidate has like, hide, save and copy",
+          MasonryView::actionsFor(window.store().pins().at(first))
+              == QVector<Action>({Action::Like, Action::Hide, Action::Save, Action::Copy}));
+    check("a kept picture has like and copy", MasonryView::actionsFor(kept) == QVector<Action>({Action::Like, Action::Copy}));
+
+    const QRect like = board->actionRect(first, Action::Like);
+    check("the buttons sit inside the card", !like.isEmpty()
+              && board->layout().cards.first().translated(0, -board->verticalScrollBar()->value()).contains(like));
+    click(viewport, like.center());
+    check("♥ likes", window.store().pins().at(first).verdict == 1 && window.mode() == MainWindow::Mode::Feed);
+    click(viewport, board->actionRect(first, Action::Like).center());
+    check("and again takes it back", window.store().pins().at(first).verdict == 0);
+
+    const qint64 hiddenId = window.store().pins().at(first).id;
+    const int before = int(board->items().size());
+    click(viewport, board->actionRect(first, Action::Hide).center());
+    check("✕ hides the card", int(board->items().size()) == before - 1 && window.store().pins().at(first).verdict == -1);
+    auto *undoButton = window.findChild<QToolButton *>(QStringLiteral("undoButton"));
+    check("and offers undo", undoButton && undoButton->isVisibleTo(&window));
+    window.undo();
+    const int back = window.store().indexOfId(hiddenId);
+    check("undo brings it back", back >= 0 && window.store().pins().at(back).verdict == 0
+              && int(board->items().size()) == before && undoButton->isHidden());
+
+    const int second = board->items().value(1, -1);
+    const QRect card = board->layout().cards.at(1).translated(0, -board->verticalScrollBar()->value());
+    QMouseEvent move(QEvent::MouseMove, card.center(), viewport->mapToGlobal(card.center()), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(viewport, &move);
+    check("the mouse marks the card the keys act on", board->hoveredPin() == second);
+    // HOARD_GRAB=file.png keeps a picture of the board with the buttons shown.
+    if (qEnvironmentVariableIsSet("HOARD_GRAB"))
+        window.grab().save(qEnvironmentVariable("HOARD_GRAB"));
+    QKeyEvent l(QEvent::KeyPress, Qt::Key_L, Qt::NoModifier, QStringLiteral("l"));
+    QCoreApplication::sendEvent(board, &l);
+    check("L likes it", window.store().pins().at(second).verdict == 1);
+
+    click(viewport, board->actionRect(second, Action::Save).center());
+    const QStringList save = ran.value(0);
+    check("save asks Python for the original", save.value(0) == QLatin1String("save")
+              && save.value(1) == QString::number(window.store().pins().at(second).id)
+              && save.value(2) == QLatin1String("--folder") && save.contains(QStringLiteral("--no-blairqt")),
+          save.join(QLatin1Char(' ')));
+    check("into ~/Pictures/HOARD without B.LAIR_QT or a folder", save.value(3).endsWith(QLatin1String("/HOARD")), save.value(3));
+
+    touch(Library::blairqtDatabase());
+    const QStringList intoBlairqt = Library::saveCommand(7);
+    check("with B.LAIR_QT: its download folder and its library",
+          intoBlairqt.value(3) == Library::blairqtDownloadFolder()
+              && intoBlairqt.mid(4) == QStringList({QStringLiteral("--blairqt"), Library::blairqtDatabase()}),
+          intoBlairqt.join(QLatin1Char(' ')));
+    Library::setSaveFolder(dir.path());
+    check("a folder of one's own wins, B.LAIR_QT still gets it",
+          Library::saveCommand(7).value(3) == dir.path() && Library::saveCommand(7).contains(QStringLiteral("--blairqt")));
+    Library::setSaveFolder({});
+    QFile::remove(Library::blairqtDatabase());
+
+    QGuiApplication::clipboard()->clear();
+    window.copyPicture(window.store().indexOfId(1));
+    const QMimeData *copied = QGuiApplication::clipboard()->mimeData();
+    check("copy puts the picture on the clipboard", copied && copied->hasImage()
+              && qvariant_cast<QImage>(copied->imageData()).size() == QSize(300, 400));
+    check("with its file", copied && copied->urls().value(0) == QUrl::fromLocalFile(keptFile));
+
+    QFile::remove(Library::settingsPath());
+}
+
+void testTranslations()
+{
+    begin("Languages");
+    QTranslator polish;
+    const bool loaded = polish.load(QLocale(QLocale::Polish), QStringLiteral("hoard"), QStringLiteral("_"), QStringLiteral(":/i18n"));
+    check("Polish is built in", loaded);
+    check("and translates", polish.translate("MainWindow", "About HOARD") == QLatin1String("O programie HOARD"));
+    check("with Polish plurals", polish.translate("MainWindow", "%n picture(s)", nullptr, 5) == QStringLiteral("%n obrazów"),
+          polish.translate("MainWindow", "%n picture(s)", nullptr, 5));
+    QTranslator english;
+    check("English gets its plurals", english.load(QStringLiteral(":/i18n/hoard_en.qm"))
+              && english.translate("MainWindow", "%n picture(s)", nullptr, 1) == QLatin1String("%n picture"));
+    Library::setLanguage(QStringLiteral("pl"));
+    check("the choice is kept", Library::language() == QLatin1String("pl"));
+    Library::setLanguage({});
+    check("and can follow the system again", Library::language().isEmpty());
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -453,12 +682,15 @@ int main(int argc, char **argv)
     // blacklist must not decide what the tests see.
     QStandardPaths::setTestModeEnabled(true);
     QApplication app(argc, argv);
-    QCoreApplication::setApplicationName(QStringLiteral("pinfeed-tests"));
+    QCoreApplication::setApplicationName(QStringLiteral("hoard-tests"));
     testLayout();
     testRanking();
     testBlacklistFile();
     testStore();
     testWindow();
+    testLibrarySource();
+    testCards();
+    testTranslations();
     std::cout << (failures ? "\nFAILED checks: " : "\nall checks passed: ") << failures << "\n";
     return failures == 0 ? 0 : 1;
 }

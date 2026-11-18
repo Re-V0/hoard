@@ -43,10 +43,16 @@ Layout place(const QVector<QSize> &sizes, int width, int columnWidth = kColumnWi
 
 // The board. Shows a list of pins in the masonry layout and loads their
 // pictures off the GUI thread, at the size they are drawn at, only while
-// they are on screen or about to be.
+// they are on screen or about to be. A card under the mouse shows its
+// actions as round buttons; a click elsewhere on it asks for similar ones.
 class MasonryView : public QAbstractScrollArea {
     Q_OBJECT
 public:
+    // The buttons of a card. The keys do the same for the card under the
+    // mouse: L, X (or Delete), S, Ctrl+C.
+    enum class CardAction { Like, Hide, Save, Copy };
+    Q_ENUM(CardAction)
+
     explicit MasonryView(QWidget *parent = nullptr);
 
     // pins must outlive the view's use of them; items index into it.
@@ -60,9 +66,15 @@ public:
     // The pin under a point of the viewport, or -1.
     int pinAt(const QPoint &viewportPos) const;
     const Masonry::Layout &layout() const { return m_layout; }
+    // The buttons a card has, and where one is in the viewport (empty when
+    // the card is not on the board or lacks it).
+    static QVector<CardAction> actionsFor(const Pin &pin);
+    QRect actionRect(int pinIndex, CardAction action) const;
+    int hoveredPin() const { return m_hovered; }
 
 signals:
     void pinActivated(int pinIndex);
+    void pinAction(int pinIndex, MasonryView::CardAction action);
     void pinMenuRequested(int pinIndex, const QPoint &globalPos);
 
 protected:
@@ -73,12 +85,18 @@ protected:
     void mouseReleaseEvent(QMouseEvent *event) override;
     void contextMenuEvent(QContextMenuEvent *event) override;
     void leaveEvent(QEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    bool viewportEvent(QEvent *event) override;
 
 private:
     void relayout();
     void updateScrollBar();
     void requestPicture(int pinIndex, const QSize &size);
     QRect cardRect(int item) const;
+    // The button under a point of a card, or -1 (an index into actionsFor).
+    int buttonAt(int pinIndex, const QPoint &viewportPos) const;
+    void paintButtons(QPainter &painter, const Pin &pin, const QRect &card) const;
+    static QString actionText(CardAction action, const Pin &pin);
 
     const QVector<Pin> *m_pins = nullptr;
     QVector<int> m_items;
@@ -90,4 +108,5 @@ private:
     QSet<qint64> m_failed;
     int m_generation = 0;
     int m_hovered = -1;
+    int m_hoveredButton = -1;
 };

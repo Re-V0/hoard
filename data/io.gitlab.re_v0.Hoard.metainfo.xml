@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (c) 2026 re-v0 -->
+<component type="desktop-application">
+  <id>io.gitlab.re_v0.Hoard</id>
+  <name>HOARD</name>
+  <summary>A board of pictures that learns your taste</summary>
+  <developer id="io.gitlab.re_v0">
+    <name>re-v0</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MPL-2.0</project_license>
+  <description>
+    <p>
+      HOARD – Heuristic Offline Affinity &amp; Recommendation Deck – is a
+      companion of B.LAIR_QT. It reads the pictures you keep in B.LAIR_QT's
+      library, or in any folder you point it to, learns what they have in
+      common and fills a board with similar pictures from Danbooru.
+    </p>
+    <p>
+      Everything runs on your computer. The similarity of pictures comes from
+      OpenAI's CLIP model, whose weights (MIT licence, 338 MB) are downloaded
+      on first use after asking; they are not part of HOARD.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.gitlab.re_v0.Hoard.desktop</launchable>
+  <url type="homepage">https://gitlab.com/re-v0/hoard</url>
+  <url type="vcs-browser">https://gitlab.com/re-v0/hoard</url>
+  <url type="donation">https://buymeacoffee.com/re_v0</url>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <releases>
+    <release version="0.1.0" date="2026-11-18">
+      <description>
+        <p>First prototype.</p>
+      </description>
+    </release>
+  </releases>
+</component>
