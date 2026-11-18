@@ -5,11 +5,15 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""python3 -m pinfeed_ml <command>
+"""python3 -m hoard_ml <command>
 
-  import-library [--folder DIR]  what the user has: B.LAIR_QT's library,
-                                 or a folder of images
-  fetch-model                    downloads CLIP's weights (once, ~340 MB)
+  import-library [--blairqt DB | --folder DIR]
+                                 what the user has: B.LAIR_QT's library
+                                 (the default), or a folder of images
+  fetch-model                    downloads CLIP's weights (once, 338 MB)
+  save ID --folder DIR [--blairqt DB | --no-blairqt]
+                                 the original of a candidate into the
+                                 library, and into B.LAIR_QT's index
   embed                          vectors for every image that has none
   fetch [--queries N] [--per-query N] [--ratings g,s]
                                  candidates from Danbooru for the feed
@@ -24,17 +28,47 @@ from pathlib import Path
 import numpy as np
 
 from . import db as pindb
-from . import library, taste
+from . import library, paths, taste
 
 UNLABELLED_NEGATIVE_WEIGHT = 0.15
 
 
 def cmd_import(args, db):
     if args.folder:
-        print(f"added {library.import_folder(db, Path(args.folder))} images from {args.folder}")
-    else:
-        added, skipped = library.import_blairqt(db)
-        print(f"added {added} images from B.LAIR_QT's library ({skipped} skipped: videos or missing files)")
+        folder = Path(args.folder)
+        if not folder.is_dir():
+            sys.exit(f"{folder} is not a folder")
+        print(f"added {library.import_folder(db, folder)} images from {folder}")
+        report_pruned(db)
+        return
+    source = Path(args.blairqt) if args.blairqt else paths.blairqt_library()
+    if not source.exists():
+        # Exit code 2, so the window knows to ask for a folder instead.
+        print(f"B.LAIR_QT's library is not at {source}; point to a folder of pictures with --folder DIR")
+        sys.exit(2)
+    added, skipped = library.import_blairqt(db, source)
+    print(f"added {added} images from B.LAIR_QT's library ({skipped} skipped: videos or missing files)")
+    report_pruned(db)
+
+
+def report_pruned(db):
+    removed = library.prune_missing(db)
+    if removed:
+        print(f"forgot {removed} library images whose files are gone")
+
+
+def cmd_save(args, db):
+    from . import saving
+    blairqt = None
+    if not args.no_blairqt:
+        blairqt = Path(args.blairqt) if args.blairqt else paths.blairqt_library()
+        if not blairqt.exists():
+            blairqt = None
+    try:
+        path, registered = saving.save(db, args.image_id, Path(args.folder).expanduser(), blairqt)
+    except saving.SaveError as error:
+        sys.exit(str(error))
+    print(f"saved {path}" + (" and added it to B.LAIR_QT's library" if registered else ""))
 
 
 def cmd_fetch_model(args, db):
@@ -44,8 +78,13 @@ def cmd_fetch_model(args, db):
 
 def cmd_embed(args, db):
     from . import clip_vision
+    if args.again:
+        # Vectors made before CLIP saw library pictures as previews differ
+        # a little from the ones it makes now.
+        db.execute("DELETE FROM embeddings WHERE model = ?", (clip_vision.MODEL_NAME,))
+        db.commit()
     rows = db.execute(
-        "SELECT id, COALESCE(local_path, thumb_path), width, height FROM images WHERE id NOT IN"
+        "SELECT id, local_path, thumb_path, width, height FROM images WHERE id NOT IN"
         " (SELECT image_id FROM embeddings WHERE model = ?) ORDER BY id", (clip_vision.MODEL_NAME,)).fetchall()
     if not rows:
         print("every image already has a vector")
@@ -54,7 +93,8 @@ def cmd_embed(args, db):
     done = failed = 0
     for start in range(0, len(rows), args.batch):
         batch, ids = [], []
-        for image_id, path, width, height in rows[start:start + args.batch]:
+        for image_id, local_path, thumb_path, width, height in rows[start:start + args.batch]:
+            path = local_path or thumb_path
             try:
                 image = clip_vision.open_image(Path(path))
             except (OSError, ValueError) as error:
@@ -63,7 +103,9 @@ def cmd_embed(args, db):
                 continue
             if not width or not height:
                 db.execute("UPDATE images SET width = ?, height = ? WHERE id = ?", (*image.size, image_id))
-            batch.append(image)
+            # A candidate is a downloaded preview; the library's own files
+            # are made into one, so both are seen alike.
+            batch.append(clip_vision.as_preview(image) if local_path else image)
             ids.append(image_id)
         if batch:
             for image_id, vector in zip(ids, clip_vision.embed(model, batch)):
@@ -143,12 +185,24 @@ def cmd_status(args, db):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="python3 -m pinfeed_ml", description=__doc__,
+    parser = argparse.ArgumentParser(prog="python3 -m hoard_ml", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("import-library"); p.add_argument("--folder"); p.set_defaults(run=cmd_import)
+    p = sub.add_parser("import-library")
+    where = p.add_mutually_exclusive_group()
+    where.add_argument("--blairqt", metavar="DB", help="B.LAIR_QT's library.sqlite3, if not where B.LAIR_QT keeps it")
+    where.add_argument("--folder", metavar="DIR", help="any folder of pictures instead of B.LAIR_QT's library")
+    p.set_defaults(run=cmd_import)
     sub.add_parser("fetch-model").set_defaults(run=cmd_fetch_model)
-    p = sub.add_parser("embed"); p.add_argument("--batch", type=int, default=16); p.set_defaults(run=cmd_embed)
+    p = sub.add_parser("save", help="download a candidate's original into the library")
+    p.add_argument("image_id", type=int)
+    p.add_argument("--folder", required=True, metavar="DIR")
+    p.add_argument("--blairqt", metavar="DB", help="B.LAIR_QT's library.sqlite3 to add it to")
+    p.add_argument("--no-blairqt", action="store_true", help="do not add it to B.LAIR_QT's library")
+    p.set_defaults(run=cmd_save)
+    p = sub.add_parser("embed"); p.add_argument("--batch", type=int, default=16)
+    p.add_argument("--again", action="store_true", help="recompute every vector, not only the missing ones")
+    p.set_defaults(run=cmd_embed)
     p = sub.add_parser("fetch")
     p.add_argument("--queries", type=int, default=8)
     p.add_argument("--per-query", type=int, default=20)

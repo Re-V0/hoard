@@ -1,5 +1,6 @@
 # Copyright (c) 2026 re-v0
-# SPDX-License-Identifier: MPL-2.0
+# Portions: Copyright (c) 2021 OpenAI (MIT, see LICENSES/MIT-OpenAI-CLIP.txt)
+# SPDX-License-Identifier: MPL-2.0 AND MIT
 #
 # This Source Code Form is subject to the terms of the Mozilla Public
 # License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -12,13 +13,23 @@ CLIP turns an image into 512 numbers such that similar-looking images get
 similar numbers. Only the vision transformer is needed for that; the text
 half (search by description) is not here yet.
 
-The weights are OpenAI's ViT-B/32 release (MIT licence). They are fetched
-once by `python3 -m pinfeed_ml fetch-model` and checked against the
+The layers and the preprocessing follow CLIP's clip/model.py and clip.py
+(github.com/openai/CLIP, MIT); NOTICE.md says more, with what OpenAI's model
+card asks of its use. The weights are OpenAI's ViT-B/32 release (MIT licence). They are fetched
+once by `python3 -m hoard_ml fetch-model` and checked against the
 SHA-256 that is part of their official address.
+
+OpenAI ships them as a TorchScript archive. torch.jit.load would read it,
+but runs the archive's code to do so and is not supported from Python 3.14
+on; read_torchscript_weights() reads only the numbers, with a pickle reader
+that refuses anything but tensors and plain module objects.
 """
 
 import hashlib
+import io
+import pickle
 import urllib.request
+import zipfile
 from collections import OrderedDict
 from pathlib import Path
 
@@ -36,6 +47,11 @@ MODEL_SHA256 = "40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af
 MODEL_FILE = "ViT-B-32.pt"
 
 INPUT_SIZE = 224
+# CLIP sees every picture at the size of a Danbooru preview: a candidate is
+# one already, and a picture of the library is made into one first, so that
+# the taste model compares what is in the pictures, not how sharp they are.
+PREVIEW_SIZE = 360
+PREVIEW_JPEG_QUALITY = 85
 MEAN = np.array([0.48145466, 0.4578275, 0.40821073], dtype=np.float32)
 STD = np.array([0.26862954, 0.26130258, 0.27577711], dtype=np.float32)
 
@@ -130,7 +146,7 @@ def fetch_model(progress=print) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(".part")
     progress(f"downloading {MODEL_URL}")
-    request = urllib.request.Request(MODEL_URL, headers={"User-Agent": "pinfeed/0.1"})
+    request = urllib.request.Request(MODEL_URL, headers={"User-Agent": "hoard/0.1"})
     with urllib.request.urlopen(request, timeout=60) as response, open(partial, "wb") as out:
         total = int(response.headers.get("Content-Length", 0))
         done = 0
@@ -146,13 +162,88 @@ def fetch_model(progress=print) -> Path:
     return target
 
 
+# The storages a TorchScript archive keeps its tensors in.
+_STORAGE_DTYPES = {
+    "FloatStorage": np.float32, "HalfStorage": np.float16, "DoubleStorage": np.float64,
+    "LongStorage": np.int64, "IntStorage": np.int32, "BoolStorage": np.bool_,
+}
+
+
+class _ScriptObject:
+    """A module of the archive: its attributes and nothing else. Pickle
+    fills __dict__ from the archive's state; no code of the archive runs."""
+
+
+class _StorageType:
+    def __init__(self, name: str):
+        self.dtype = _STORAGE_DTYPES[name]
+
+
+def _rebuild_tensor(storage, offset, size, stride, *_):
+    return torch.from_numpy(storage).as_strided(tuple(size), tuple(stride), offset)
+
+
+class _WeightsUnpickler(pickle.Unpickler):
+    """Only what a TorchScript archive of weights needs. Any other global -
+    a function the pickle would call, a class it would build - stops the
+    reading before it runs."""
+
+    def __init__(self, data: bytes, archive: zipfile.ZipFile, prefix: str):
+        super().__init__(io.BytesIO(data))
+        self.archive = archive
+        self.prefix = prefix
+        self.storages: dict[str, np.ndarray] = {}
+
+    def find_class(self, module, name):
+        if module.startswith("__torch__.") or module == "__torch__":
+            return type(name, (_ScriptObject,), {})
+        if module == "collections" and name == "OrderedDict":
+            return OrderedDict
+        if module == "torch._utils" and name == "_rebuild_tensor_v2":
+            return _rebuild_tensor
+        if module == "torch" and name in _STORAGE_DTYPES:
+            return _StorageType(name)
+        raise pickle.UnpicklingError(f"refusing {module}.{name} in the model file")
+
+    def persistent_load(self, pid):
+        kind, storage_type, key, _location, _numel = pid
+        if kind != "storage" or not isinstance(storage_type, _StorageType):
+            raise pickle.UnpicklingError(f"unexpected reference {pid!r} in the model file")
+        if key not in self.storages:
+            raw = self.archive.read(f"{self.prefix}/data/{key}")
+            self.storages[key] = np.frombuffer(raw, dtype=storage_type.dtype).copy()
+        return self.storages[key]
+
+
+def _collect_tensors(obj, prefix: str, out: dict) -> None:
+    for name, value in vars(obj).items():
+        if isinstance(value, torch.Tensor):
+            out[prefix + name] = value
+        elif isinstance(value, _ScriptObject):
+            _collect_tensors(value, f"{prefix}{name}.", out)
+
+
+def read_torchscript_weights(path: Path) -> dict[str, torch.Tensor]:
+    """Every tensor of a TorchScript archive, named as its state_dict()
+    names it ("visual.conv1.weight", ...)."""
+    with zipfile.ZipFile(path) as archive:
+        pickles = [n for n in archive.namelist() if n.endswith("/data.pkl") and n.count("/") == 1]
+        if len(pickles) != 1:
+            raise ValueError(f"{path} is not a TorchScript archive")
+        prefix = pickles[0].split("/")[0]
+        root = _WeightsUnpickler(archive.read(pickles[0]), archive, prefix).load()
+    if not isinstance(root, _ScriptObject):
+        raise ValueError(f"{path} holds no module")
+    weights: dict[str, torch.Tensor] = {}
+    _collect_tensors(root, "", weights)
+    return weights
+
+
 def load_model(path: Path | None = None) -> VisionTransformer:
     path = Path(path) if path else model_path()
     if not path.exists():
-        raise FileNotFoundError(f"{path} is missing; run: python3 -m pinfeed_ml fetch-model")
-    # OpenAI ships a TorchScript archive; only its weights are used.
-    archive = torch.jit.load(str(path), map_location="cpu")
-    return vision_from_state_dict(archive.state_dict())
+        raise FileNotFoundError(f"{path} is missing; run: python3 -m hoard_ml fetch-model")
+    return vision_from_state_dict(read_torchscript_weights(path))
 
 
 def preprocess(image: Image.Image) -> np.ndarray:
@@ -171,6 +262,19 @@ def preprocess(image: Image.Image) -> np.ndarray:
     image = image.crop((left, top, left + INPUT_SIZE, top + INPUT_SIZE))
     pixels = np.asarray(image, dtype=np.float32) / 255.0
     return ((pixels - MEAN) / STD).transpose(2, 0, 1)
+
+
+def as_preview(image: Image.Image) -> Image.Image:
+    """The picture as a Danbooru preview shows it: within 360x360 pixels,
+    saved as a JPEG. A picture that small already is only re-encoded."""
+    image = image.convert("RGB")
+    image.thumbnail((PREVIEW_SIZE, PREVIEW_SIZE), Image.Resampling.LANCZOS)
+    buffer = io.BytesIO()
+    image.save(buffer, "JPEG", quality=PREVIEW_JPEG_QUALITY)
+    buffer.seek(0)
+    with Image.open(buffer) as preview:
+        preview.load()
+        return preview.copy()
 
 
 def open_image(path: Path) -> Image.Image:

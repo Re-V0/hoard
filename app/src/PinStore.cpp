@@ -51,7 +51,7 @@ QStringList schemaStatements()
 } // namespace
 
 PinStore::PinStore()
-    : m_connection(QStringLiteral("pinfeed-") + QUuid::createUuid().toString(QUuid::WithoutBraces))
+    : m_connection(QStringLiteral("hoard-") + QUuid::createUuid().toString(QUuid::WithoutBraces))
 {
 }
 
@@ -64,10 +64,10 @@ PinStore::~PinStore()
 
 QString PinStore::defaultPath()
 {
-    const QString fromEnv = qEnvironmentVariable("PINFEED_DB");
+    const QString fromEnv = qEnvironmentVariable("HOARD_DB");
     if (!fromEnv.isEmpty())
         return fromEnv;
-    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/pins.sqlite3");
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/hoard.sqlite3");
 }
 
 bool PinStore::open(const QString &path)
@@ -183,4 +183,13 @@ bool PinStore::setVerdict(int pinIndex, int verdict)
     }
     m_pins[pinIndex].verdict = verdict > 0 ? 1 : (verdict < 0 ? -1 : 0);
     return true;
+}
+
+int PinStore::indexOfId(qint64 id) const
+{
+    for (int i = 0; i < m_pins.size(); ++i) {
+        if (m_pins.at(i).id == id)
+            return i;
+    }
+    return -1;
 }

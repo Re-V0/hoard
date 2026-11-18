@@ -7,8 +7,10 @@
 
 """What the user already has: B.LAIR_QT's library, or any folder of images.
 
-B.LAIR_QT's files are only read: its database is opened read-only and its
-settings are parsed as text, never through Qt, which could write them back.
+Importing only reads B.LAIR_QT's files: its database is opened read-only
+and its settings are parsed as text. The one writer is saving.py, which adds
+a picture saved from the board to B.LAIR_QT's library as B.LAIR_QT itself
+would.
 """
 
 import configparser
@@ -44,8 +46,31 @@ def import_blairqt(db, library: Path | None = None) -> tuple[int, int]:
         if pindb.add_image(db, kind="library", source=site, post_id=post_id, local_path=file_path,
                            post_url=post_url, tags=tags or "", rating=rating or ""):
             added += 1
+        elif promote(db, site, post_id, file_path):
+            # Downloaded in B.LAIR_QT while it was a candidate here.
+            added += 1
     db.commit()
     return added, skipped
+
+
+def promote(db, site: str, post_id: str, file_path: str) -> bool:
+    """A candidate whose post is now a file of the library becomes part of
+    the library; its vector, made from the preview, stays."""
+    cursor = db.execute(
+        "UPDATE images SET kind = 'library', local_path = ? WHERE kind = 'candidate' AND source = ? AND post_id = ?"
+        " AND NOT EXISTS (SELECT 1 FROM images AS other WHERE other.local_path = ?)",
+        (file_path, site, post_id, file_path))
+    return cursor.rowcount > 0
+
+
+def prune_missing(db) -> int:
+    """Forgets library pictures whose files are gone - deleted in B.LAIR_QT
+    or in the folder. Their vectors and verdicts go with them."""
+    gone = [row[0] for row in db.execute("SELECT id, local_path FROM images WHERE kind = 'library'")
+            if not row[1] or not Path(row[1]).exists()]
+    db.executemany("DELETE FROM images WHERE id = ?", [(i,) for i in gone])
+    db.commit()
+    return len(gone)
 
 
 def import_folder(db, folder: Path) -> int:

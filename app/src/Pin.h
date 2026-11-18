@@ -47,7 +47,7 @@ struct Matrix {
     }
 };
 
-// The logistic regression ml/pinfeed_ml/taste.py trains:
+// The logistic regression ml/hoard_ml/taste.py trains:
 // score(x) = sigmoid(weights . x + bias).
 struct Taste {
     std::vector<float> weights;

@@ -9,12 +9,17 @@
 transformer is tested with random weights, the booru client with canned
 answers. Run from ml/:  python3 -I -m unittest discover -s tests"""
 
+import argparse
+import io
 import json
 import os
+import pickle
 import sqlite3
 import sys
 import tempfile
 import unittest
+import warnings
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -24,9 +29,9 @@ import numpy as np
 import torch
 from PIL import Image
 
-from pinfeed_ml import __main__ as cli
-from pinfeed_ml import boorus, clip_vision, library, taste
-from pinfeed_ml import db as pindb
+from hoard_ml import __main__ as cli
+from hoard_ml import boorus, clip_vision, library, saving, taste
+from hoard_ml import db as pindb
 
 
 class TempEnv(unittest.TestCase):
@@ -35,8 +40,8 @@ class TempEnv(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
-        self.env = mock.patch.dict(os.environ, {"PINFEED_DB": str(self.dir / "pins.sqlite3"),
-                                                "PINFEED_CACHE": str(self.dir / "cache")})
+        self.env = mock.patch.dict(os.environ, {"HOARD_DB": str(self.dir / "hoard.sqlite3"),
+                                                "HOARD_CACHE": str(self.dir / "cache")})
         self.env.start()
         self.db = pindb.connect()
 
@@ -194,6 +199,95 @@ class Vision(TempEnv):
                 clip_vision.fetch_model(progress=lambda _: None)
         self.assertEqual(list(clip_vision.model_path().parent.iterdir()), [])
 
+    def scripted_archive(self, module, name="tiny.pt"):
+        """A TorchScript archive of `module`, as OpenAI's weights come;
+        skipped where this PyTorch can no longer write one."""
+        path = self.dir / name
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                torch.jit.save(torch.jit.script(module), str(path))
+        except Exception as error:  # torch.jit gone or broken
+            self.skipTest(f"torch.jit cannot write an archive here: {error}")
+        return path
+
+    def test_reads_weights_without_running_the_archive(self):
+        class Block(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.proj = torch.nn.Linear(4, 3)
+                self.scale = torch.nn.Parameter(torch.randn(3).half())
+
+            def forward(self, x):
+                return self.proj(x) * self.scale.float()
+
+        class Net(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.blocks = torch.nn.Sequential(Block(), torch.nn.ReLU())
+                self.embedding = torch.nn.Parameter(torch.randn(2, 5))
+                # A view into a larger storage: offset and stride must hold.
+                self.register_buffer("window", torch.arange(20, dtype=torch.float32).reshape(4, 5)[1:, ::2])
+
+            def forward(self, x):
+                return self.blocks(x)
+
+        torch.manual_seed(0)
+        net = Net().eval()
+        weights = clip_vision.read_torchscript_weights(self.scripted_archive(net))
+        expected = net.state_dict()
+        self.assertEqual(sorted(weights), sorted(expected))
+        for name, tensor in expected.items():
+            self.assertEqual(weights[name].dtype, tensor.dtype, name)
+            self.assertTrue(torch.equal(weights[name], tensor), name)
+
+    def test_refuses_anything_but_weights(self):
+        class Call:
+            # What a malicious model file does: have pickle call a function.
+            def __reduce__(self):
+                return (os.getcwd, ())
+
+        path = self.dir / "evil.pt"
+        with zipfile.ZipFile(path, "w") as archive:
+            archive.writestr("evil/data.pkl", pickle.dumps(Call(), protocol=2))
+        with self.assertRaises(pickle.UnpicklingError):
+            clip_vision.read_torchscript_weights(path)
+
+    def test_a_file_that_is_no_archive(self):
+        path = self.dir / "noise.pt"
+        path.write_bytes(b"not a zip at all")
+        with self.assertRaises((ValueError, zipfile.BadZipFile)):
+            clip_vision.read_torchscript_weights(path)
+
+    def test_a_picture_is_seen_at_preview_size(self):
+        preview = clip_vision.as_preview(Image.new("RGB", (2000, 1000), (10, 120, 200)))
+        self.assertEqual(preview.size, (360, 180))
+        self.assertEqual(preview.mode, "RGB")
+        self.assertEqual(clip_vision.as_preview(Image.new("RGBA", (100, 50))).size, (100, 50))
+
+    def test_embed_sees_library_and_candidates_alike(self):
+        big = self.image_file("kept.png", size=(1200, 800))
+        thumb = self.image_file("candidate.png", size=(300, 200))
+        pindb.add_image(self.db, kind="library", source="S", post_id="1", local_path=str(big))
+        pindb.add_image(self.db, kind="candidate", source="S", post_id="2", thumb_path=str(thumb))
+        self.db.commit()
+        seen = []
+
+        def fake_embed(model, images, batch_size=16):
+            seen.extend(i.size for i in images)
+            return np.ones((len(images), 4), dtype=np.float32) / 2
+
+        args = argparse.Namespace(batch=16, again=False)
+        with mock.patch.object(clip_vision, "load_model", return_value=None), \
+                mock.patch.object(clip_vision, "embed", side_effect=fake_embed), mock.patch("builtins.print"):
+            cli.cmd_embed(args, self.db)
+            self.assertEqual(seen, [(360, 240), (300, 200)])  # the file made a preview; the preview as it is
+            cli.cmd_embed(args, self.db)
+            self.assertEqual(len(seen), 2, "vectors that exist are not made again")
+            cli.cmd_embed(argparse.Namespace(batch=16, again=True), self.db)
+            self.assertEqual(len(seen), 4, "--again makes every vector again")
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0], 2)
+
 
 class Library(TempEnv):
     def fake_blairqt(self, rows):
@@ -233,12 +327,161 @@ class Library(TempEnv):
         (self.dir / ".hidden.png").write_bytes(b"")
         self.assertEqual(library.import_folder(self.db, self.dir), 2)
 
+    def run_import(self, **options):
+        args = argparse.Namespace(**{"blairqt": None, "folder": None, **options})
+        with mock.patch("builtins.print"):
+            cli.cmd_import(args, self.db)
+
+    def test_the_command_takes_blairqt_from_where_it_is_told(self):
+        picture = self.image_file("Danbooru_1.png")
+        path = self.fake_blairqt([("Danbooru", "1", str(picture), "", "a", "g")])
+        self.run_import(blairqt=str(path))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM images").fetchone()[0], 1)
+
+    def test_without_blairqt_the_command_exits_2(self):
+        # The window reads exit code 2 as "ask for a folder".
+        with mock.patch.object(library.paths, "blairqt_library", return_value=self.dir / "none.sqlite3"), \
+                self.assertRaises(SystemExit) as stop:
+            self.run_import()
+        self.assertEqual(stop.exception.code, 2)
+
+    def test_the_command_imports_a_folder_and_refuses_a_missing_one(self):
+        self.image_file("one.jpg")
+        self.run_import(folder=str(self.dir))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM images").fetchone()[0], 1)
+        with self.assertRaises(SystemExit) as stop:
+            self.run_import(folder=str(self.dir / "missing"))
+        self.assertNotEqual(stop.exception.code, 0)
+
     def test_reads_the_blacklist(self):
         conf = self.dir / "blairqt.conf"
         conf.write_text("[General]\ndownloadDir=/x\n\n[blacklist]\nglobal=ai-generated, AI_art\n\n"
                         "[blacklistPerSource]\nDanbooru=wip\nSafebooru=other\n")
         self.assertEqual(library.blairqt_blacklist("Danbooru", conf), {"ai-generated", "ai_art", "wip"})
         self.assertEqual(library.blairqt_blacklist("Danbooru", self.dir / "missing.conf"), set())
+
+
+# B.LAIR_QT's library as its LibraryDatabase creates it (schema 2).
+BLAIRQT_SCHEMA_SQL = """
+CREATE TABLE posts (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT NOT NULL, post_id TEXT NOT NULL,
+  file_path TEXT NOT NULL UNIQUE, file_url TEXT, preview_url TEXT, rating TEXT, score INTEGER, width INTEGER,
+  height INTEGER, source_url TEXT, post_page_url TEXT, tags TEXT, downloaded_at TEXT NOT NULL);
+CREATE TABLE post_tags (post_id INTEGER NOT NULL, tag TEXT NOT NULL COLLATE NOCASE,
+  PRIMARY KEY (tag, post_id)) WITHOUT ROWID;
+PRAGMA user_version = 2;
+"""
+
+
+class Saving(TempEnv):
+    def setUp(self):
+        super().setUp()
+        self.blairqt = self.dir / "library.sqlite3"
+        con = sqlite3.connect(self.blairqt)
+        con.executescript(BLAIRQT_SCHEMA_SQL)
+        con.close()
+        self.folder = self.dir / "Boorus"
+        self.candidate = pindb.add_image(self.db, kind="candidate", source="Danbooru", post_id="77",
+                                         thumb_path=str(self.image_file("thumb.jpg")), tags="a")
+        self.db.commit()
+        self.calls = []
+
+    def fake_get(self, url, limiter):
+        self.calls.append(url)
+        if url.endswith("/posts/77.json"):
+            return json.dumps({"id": 77, "file_url": "https://cdn/original/77.png", "file_ext": "png",
+                               "tag_string": "cat smoking", "rating": "g", "score": 5, "source": "https://x/1",
+                               "image_width": 640, "image_height": 480,
+                               "media_asset": {"variants": [{"type": "180x180", "url": "https://cdn/180/77.jpg"}]}
+                               }).encode()
+        if url == "https://cdn/original/77.png":
+            return b"PNG bytes"
+        raise AssertionError(url)
+
+    def blairqt_rows(self):
+        con = sqlite3.connect(self.blairqt)
+        try:
+            posts = con.execute("SELECT source, post_id, file_path, tags, width, post_page_url FROM posts").fetchall()
+            tags = con.execute("SELECT tag FROM post_tags ORDER BY tag").fetchall()
+        finally:
+            con.close()
+        return posts, [t[0] for t in tags]
+
+    def test_saves_the_original_into_both_libraries(self):
+        with mock.patch.object(boorus, "get", side_effect=self.fake_get):
+            path, registered = saving.save(self.db, self.candidate, self.folder, self.blairqt)
+        self.assertTrue(registered)
+        self.assertEqual(path, (self.folder / "Danbooru_77.png").resolve())
+        self.assertEqual(path.read_bytes(), b"PNG bytes")
+        self.assertFalse(list(self.folder.glob("*.part")))
+        posts, tags = self.blairqt_rows()
+        self.assertEqual(posts, [("Danbooru", "77", str(path), "cat smoking", 640, "https://danbooru.donmai.us/posts/77")])
+        self.assertEqual(tags, ["cat", "smoking"])
+        row = self.db.execute("SELECT kind, local_path, tags, width FROM images WHERE id = ?", (self.candidate,)).fetchone()
+        self.assertEqual(tuple(row), ("library", str(path), "cat smoking", 640))
+        with self.assertRaises(saving.SaveError):
+            saving.save(self.db, self.candidate, self.folder, self.blairqt)
+
+    def test_and_the_import_reads_it_back_without_a_copy(self):
+        with mock.patch.object(boorus, "get", side_effect=self.fake_get):
+            saving.save(self.db, self.candidate, self.folder, self.blairqt)
+        self.assertEqual(library.import_blairqt(self.db, self.blairqt), (0, 0))
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM images").fetchone()[0], 1)
+
+    def test_a_post_blairqt_has_is_not_downloaded_again(self):
+        kept = self.image_file("Danbooru_77.jpg")
+        con = sqlite3.connect(self.blairqt)
+        con.execute("INSERT INTO posts (source, post_id, file_path, tags, downloaded_at)"
+                    " VALUES ('Danbooru', '77', ?, 'a', 'x')", (str(kept),))
+        con.commit()
+        con.close()
+        with mock.patch.object(boorus, "get", side_effect=self.fake_get):
+            path, registered = saving.save(self.db, self.candidate, self.folder, self.blairqt)
+        self.assertEqual((path, registered, self.calls), (kept, False, []))
+        self.assertEqual(self.db.execute("SELECT kind FROM images").fetchone()[0], "library")
+
+    def test_another_folder_and_no_blairqt(self):
+        with mock.patch.object(boorus, "get", side_effect=self.fake_get):
+            path, registered = saving.save(self.db, self.candidate, self.dir / "elsewhere", None)
+        self.assertFalse(registered)
+        self.assertTrue(path.is_file() and path.parent.name == "elsewhere")
+        self.assertEqual(self.blairqt_rows(), ([], []))
+
+    def test_an_unknown_blairqt_schema_is_not_touched(self):
+        con = sqlite3.connect(self.blairqt)
+        con.execute("PRAGMA user_version = 3")
+        con.close()
+        with mock.patch.object(boorus, "get", side_effect=self.fake_get), self.assertRaises(saving.SaveError):
+            saving.save(self.db, self.candidate, self.folder, self.blairqt)
+        self.assertEqual(self.calls, [], "nothing downloaded")
+        self.assertEqual(self.db.execute("SELECT kind FROM images").fetchone()[0], "candidate")
+
+    def test_file_names_as_blairqt_makes_them(self):
+        self.assertEqual(saving.file_name("Danbooru", "12", "jpeg"), "Danbooru_12.jpeg")
+        self.assertEqual(saving.file_name("My Site", "a/b", ""), "My_Site_a_b.jpg")
+
+
+class Sync(TempEnv):
+    def test_a_candidate_downloaded_in_blairqt_joins_the_library(self):
+        candidate = pindb.add_image(self.db, kind="candidate", source="Danbooru", post_id="5", thumb_path="/t.jpg")
+        picture = self.image_file("Danbooru_5.png")
+        path = self.dir / "library.sqlite3"
+        con = sqlite3.connect(path)
+        con.executescript(BLAIRQT_SCHEMA_SQL)
+        con.execute("INSERT INTO posts (source, post_id, file_path, tags, downloaded_at)"
+                    " VALUES ('Danbooru', '5', ?, 'a', 'x')", (str(picture),))
+        con.commit()
+        con.close()
+        self.assertEqual(library.import_blairqt(self.db, path), (1, 0))
+        row = self.db.execute("SELECT id, kind, local_path FROM images").fetchone()
+        self.assertEqual(tuple(row), (candidate, "library", str(picture)))
+
+    def test_files_that_are_gone_are_forgotten(self):
+        kept = self.image_file("kept.png")
+        pindb.add_image(self.db, kind="library", source="folder", local_path=str(kept))
+        pindb.add_image(self.db, kind="library", source="Danbooru", post_id="9", local_path=str(self.dir / "gone.png"))
+        pindb.add_image(self.db, kind="candidate", source="Danbooru", post_id="10", thumb_path="/t.jpg")
+        self.assertEqual(library.prune_missing(self.db), 1)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM images").fetchone()[0], 2)
 
 
 def post(post_id, tags="a", rating="g", ext="jpg", **extra):

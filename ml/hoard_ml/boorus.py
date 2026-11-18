@@ -26,7 +26,7 @@ from . import paths
 
 SITE = "Danbooru"
 BASE = "https://danbooru.donmai.us"
-USER_AGENT = "pinfeed/0.1 (personal prototype)"
+USER_AGENT = "hoard/0.1 (personal prototype)"
 SKIPPED_EXTENSIONS = {"mp4", "webm", "zip", "swf"}
 
 # Tags on a large share of all posts describe nothing in particular.

@@ -1,18 +1,18 @@
 cmake_minimum_required(VERSION 3.21)
-project(pinfeed VERSION 0.1.0 LANGUAGES CXX)
+project(hoard VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets Sql Concurrent)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Sql Concurrent LinguistTools)
 qt_standard_project_setup()
 
 # Everything but main(): the tests link the same code. OBJECT, not STATIC:
 # from a static library the linker would drop the embedded schema.sql,
 # which nothing references by symbol.
-add_library(pinfeed_core OBJECT
+add_library(hoard_core OBJECT
     app/src/Pin.h
     app/src/Ranker.h
     app/src/Ranker.cpp
@@ -22,23 +22,50 @@ add_library(pinfeed_core OBJECT
     app/src/MasonryView.cpp
     app/src/MainWindow.h
     app/src/MainWindow.cpp
+    app/src/Library.h
+    app/src/Library.cpp
     app/resources.qrc
 )
-target_include_directories(pinfeed_core PUBLIC app/src)
-target_link_libraries(pinfeed_core PUBLIC Qt6::Widgets Qt6::Sql Qt6::Concurrent)
+target_include_directories(hoard_core PUBLIC app/src)
+# English is the source language; the rest is translated, compiled by
+# lrelease and built in under :/i18n. `cmake --build build -t update_translations`
+# refreshes the .ts files from the code.
+qt_add_translations(hoard_core
+    TS_FILES app/translations/hoard_pl.ts
+    PLURALS_TS_FILE app/translations/hoard_en.ts
+    RESOURCE_PREFIX /i18n
+    LUPDATE_OPTIONS -no-obsolete)
+target_link_libraries(hoard_core PUBLIC Qt6::Widgets Qt6::Sql Qt6::Concurrent)
 # A prototype runs the Python half straight from the source tree.
-target_compile_definitions(pinfeed_core PUBLIC
-    PINFEED_ML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ml"
-    PINFEED_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(hoard_core PUBLIC
+    HOARD_ML_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ml"
+    HOARD_VERSION="${PROJECT_VERSION}")
 
-add_executable(pinfeed app/src/main.cpp)
-target_link_libraries(pinfeed PRIVATE pinfeed_core)
+add_executable(hoard app/src/main.cpp)
+target_link_libraries(hoard PRIVATE hoard_core)
+
+# Installed as GNOME expects it, under the app ID. The Python half goes to
+# <prefix>/share/hoard, where the binary looks for it before the source tree.
+include(GNUInstallDirs)
+set(HOARD_APP_ID io.gitlab.re_v0.Hoard)
+install(TARGETS hoard RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES data/${HOARD_APP_ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES data/${HOARD_APP_ID}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
+install(FILES data/icons/hicolor/scalable/apps/${HOARD_APP_ID}.svg
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+install(FILES data/icons/hicolor/symbolic/apps/${HOARD_APP_ID}-symbolic.svg
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/symbolic/apps)
+install(DIRECTORY ml/hoard_ml DESTINATION ${CMAKE_INSTALL_DATADIR}/hoard/ml
+        PATTERN "__pycache__" EXCLUDE)
+install(FILES schema.sql DESTINATION ${CMAKE_INSTALL_DATADIR}/hoard)
+install(FILES LICENSE NOTICE.md DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/hoard)
+install(DIRECTORY LICENSES DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/hoard)
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(pinfeed_tests app/tests/test_app.cpp)
-    target_link_libraries(pinfeed_tests PRIVATE pinfeed_core)
-    add_test(NAME app COMMAND pinfeed_tests)
+    add_executable(hoard_tests app/tests/test_app.cpp)
+    target_link_libraries(hoard_tests PRIVATE hoard_core)
+    add_test(NAME app COMMAND hoard_tests)
     set_tests_properties(app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
     find_package(Python3 COMPONENTS Interpreter)

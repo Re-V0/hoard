@@ -27,7 +27,7 @@ public:
     PinStore(const PinStore &) = delete;
     PinStore &operator=(const PinStore &) = delete;
 
-    // $PINFEED_DB, or pins.sqlite3 in the app's data folder.
+    // $HOARD_DB, or hoard.sqlite3 in the app's data folder.
     static QString defaultPath();
 
     // Creates the file and the tables when they are missing.
@@ -43,6 +43,8 @@ public:
     const Matrix &interests() const { return m_interests; }
     // Index into pins() of a vector row, or -1.
     int pinOfRow(int row) const { return m_pinOfRow.value(row, -1); }
+    // The index of the pin with this database id, or -1.
+    int indexOfId(qint64 id) const;
 
     // +1, -1, or 0 to forget what was said. Updates pins() too.
     bool setVerdict(int pinIndex, int verdict);
