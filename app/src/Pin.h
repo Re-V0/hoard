@@ -1,0 +1,58 @@
+// Copyright (c) 2026 re-v0
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#pragma once
+
+#include <QString>
+#include <QVector>
+#include <vector>
+
+// One image on the board, as ../schema.sql stores it.
+struct Pin {
+    qint64 id = 0;
+    QString kind; // "library" or "candidate"
+    QString source;
+    QString postId;
+    QString localPath;
+    QString thumbPath;
+    QString postUrl;
+    QString tags;
+    QString rating;
+    int width = 0;
+    int height = 0;
+    // Row of its vector in PinStore::vectors(), or -1 without one.
+    int vectorRow = -1;
+    // +1 liked, -1 "not for me", 0 nothing said.
+    int verdict = 0;
+
+    bool isLibrary() const { return kind == QLatin1String("library"); }
+    // What to draw: the file itself, or the cached preview.
+    QString imagePath() const { return localPath.isEmpty() ? thumbPath : localPath; }
+};
+
+// Rows of equal length, stored one after another.
+struct Matrix {
+    int dim = 0;
+    std::vector<float> data;
+
+    int rows() const { return dim > 0 ? int(data.size() / size_t(dim)) : 0; }
+    const float *row(int r) const { return data.data() + size_t(r) * size_t(dim); }
+    void append(const float *values)
+    {
+        data.insert(data.end(), values, values + dim);
+    }
+};
+
+// The logistic regression ml/pinfeed_ml/taste.py trains:
+// score(x) = sigmoid(weights . x + bias).
+struct Taste {
+    std::vector<float> weights;
+    float bias = 0.0f;
+
+    bool isValid() const { return !weights.empty(); }
+    float score(const float *x) const;
+};

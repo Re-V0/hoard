@@ -1,0 +1,210 @@
+// Copyright (c) 2026 re-v0
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+#include "Ranker.h"
+
+#include <QSettings>
+#include <QStandardPaths>
+#include <QUrl>
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <random>
+
+float Taste::score(const float *x) const
+{
+    float sum = bias;
+    for (size_t i = 0; i < weights.size(); ++i)
+        sum += weights[i] * x[i];
+    return 1.0f / (1.0f + std::exp(-sum));
+}
+
+namespace Ranker {
+
+float dot(const float *a, const float *b, int dim)
+{
+    float sum = 0.0f;
+    for (int i = 0; i < dim; ++i)
+        sum += a[i] * b[i];
+    return sum;
+}
+
+QVector<int> similar(const Matrix &vectors, int row, int k)
+{
+    if (row < 0 || row >= vectors.rows() || k <= 0)
+        return {};
+    std::vector<std::pair<float, int>> scored;
+    scored.reserve(size_t(vectors.rows()));
+    const float *target = vectors.row(row);
+    for (int r = 0; r < vectors.rows(); ++r) {
+        if (r != row)
+            scored.emplace_back(dot(target, vectors.row(r), vectors.dim), r);
+    }
+    const size_t keep = std::min(scored.size(), size_t(k));
+    std::partial_sort(scored.begin(), scored.begin() + qsizetype(keep), scored.end(),
+                      [](const auto &a, const auto &b) { return a.first > b.first; });
+    QVector<int> rows;
+    for (size_t i = 0; i < keep; ++i)
+        rows.append(scored[i].second);
+    return rows;
+}
+
+bool isBlacklisted(const Pin &pin, const QSet<QString> &blacklist)
+{
+    if (blacklist.isEmpty())
+        return false;
+    const QStringList tags = pin.tags.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (const QString &tag : tags) {
+        if (blacklist.contains(tag.toLower()))
+            return true;
+    }
+    return false;
+}
+
+QVector<FeedItem> feed(const FeedInput &input)
+{
+    const QVector<Pin> &pins = *input.pins;
+    const Matrix &vectors = *input.vectors;
+    const int dim = vectors.dim;
+
+    QVector<int> keptRows;
+    for (const Pin &pin : pins) {
+        if (pin.vectorRow >= 0 && (pin.isLibrary() || pin.verdict > 0))
+            keptRows.append(pin.vectorRow);
+    }
+    const bool haveInterests = input.interests && input.interests->rows() > 0 && input.interests->dim == dim;
+    const bool haveTaste = input.taste && input.taste->isValid() && int(input.taste->weights.size()) == dim;
+
+    QVector<FeedItem> candidates;
+    for (int i = 0; i < pins.size(); ++i) {
+        const Pin &pin = pins.at(i);
+        if (pin.isLibrary() || pin.verdict != 0 || pin.vectorRow < 0 || isBlacklisted(pin, input.blacklist))
+            continue;
+        const float *x = vectors.row(pin.vectorRow);
+
+        bool duplicate = false;
+        for (const int kept : std::as_const(keptRows)) {
+            if (dot(x, vectors.row(kept), dim) >= input.duplicateThreshold) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (duplicate)
+            continue;
+
+        FeedItem item;
+        item.pin = i;
+        float closeness = 0.0f;
+        if (haveInterests) {
+            float best = -2.0f;
+            for (int c = 0; c < input.interests->rows(); ++c) {
+                const float s = dot(x, input.interests->row(c), dim);
+                if (s > best) {
+                    best = s;
+                    item.interest = c;
+                }
+            }
+            closeness = best;
+        }
+        // CLIP similarities between pictures of one kind sit around 0.5 to
+        // 0.9; the taste score spans 0 to 1. Both count.
+        const float tasteScore = haveTaste ? input.taste->score(x) : 0.5f;
+        item.score = 0.6f * tasteScore + 0.4f * closeness;
+        candidates.append(item);
+    }
+
+    // One queue per interest, best first; the interests take turns.
+    std::map<int, QVector<FeedItem>> queues;
+    for (const FeedItem &item : std::as_const(candidates))
+        queues[item.interest].append(item);
+    for (auto &[interest, queue] : queues) {
+        std::stable_sort(queue.begin(), queue.end(),
+                         [](const FeedItem &a, const FeedItem &b) { return a.score > b.score; });
+    }
+
+    // The exploration picks come from the lower half of everything.
+    QVector<FeedItem> byScore = candidates;
+    std::stable_sort(byScore.begin(), byScore.end(),
+                     [](const FeedItem &a, const FeedItem &b) { return a.score > b.score; });
+    QVector<int> explorePool;
+    for (qsizetype i = byScore.size() / 2; i < byScore.size(); ++i)
+        explorePool.append(byScore.at(i).pin);
+    std::mt19937 random(input.seed);
+    std::shuffle(explorePool.begin(), explorePool.end(), random);
+
+    QVector<FeedItem> order;
+    QSet<int> placed;
+    std::map<int, qsizetype> next;
+    size_t turn = 0;
+    auto takeFromInterests = [&]() -> bool {
+        // Round-robin, skipping what exploration already placed.
+        for (int round = 0; round < int(queues.size()); ++round) {
+            auto it = queues.begin();
+            std::advance(it, qsizetype(turn % queues.size()));
+            ++turn;
+            qsizetype &position = next[it->first];
+            while (position < it->second.size() && placed.contains(it->second.at(position).pin))
+                ++position;
+            if (position < it->second.size()) {
+                order.append(it->second.at(position));
+                placed.insert(it->second.at(position).pin);
+                ++position;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    qsizetype explored = 0;
+    while (order.size() < candidates.size()) {
+        const bool exploreHere = input.exploreEvery > 0 && (order.size() + 1) % input.exploreEvery == 0;
+        if (exploreHere) {
+            while (explored < explorePool.size() && placed.contains(explorePool.at(explored)))
+                ++explored;
+            if (explored < explorePool.size()) {
+                const int pin = explorePool.at(explored++);
+                for (const FeedItem &item : std::as_const(candidates)) {
+                    if (item.pin == pin) {
+                        FeedItem copy = item;
+                        copy.exploration = true;
+                        order.append(copy);
+                        placed.insert(pin);
+                        break;
+                    }
+                }
+                continue;
+            }
+        }
+        if (!takeFromInterests())
+            break;
+    }
+    return order;
+}
+
+QSet<QString> blairqtBlacklist(const QString &source, const QString &settingsPath)
+{
+    const QString path = settingsPath.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/blairqt/blairqt.conf")
+        : settingsPath;
+    // Read only: QSettings writes a file back only after setValue().
+    const QSettings settings(path, QSettings::IniFormat);
+    QSet<QString> tags;
+    const auto add = [&tags](const QStringList &list) {
+        for (const QString &tag : list) {
+            if (!tag.trimmed().isEmpty())
+                tags.insert(tag.trimmed().toLower());
+        }
+    };
+    add(settings.value(QStringLiteral("blacklist/global")).toStringList());
+    const QString encoded = QString::fromLatin1(QUrl::toPercentEncoding(source));
+    add(settings.value(QStringLiteral("blacklistPerSource/") + encoded).toStringList());
+    if (encoded != source)
+        add(settings.value(QStringLiteral("blacklistPerSource/") + source).toStringList());
+    return tags;
+}
+
+} // namespace Ranker

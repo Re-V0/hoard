@@ -1,0 +1,69 @@
+# Copyright (c) 2026 re-v0
+# SPDX-License-Identifier: MPL-2.0
+#
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+"""The database: opening it, and the vectors stored in it."""
+
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+
+import numpy as np
+
+from . import paths
+
+VECTOR_DTYPE = np.dtype("<f4")
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def connect(path: Path | None = None) -> sqlite3.Connection:
+    path = Path(path) if path else paths.database_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path)
+    db.row_factory = sqlite3.Row
+    db.executescript(paths.SCHEMA.read_text(encoding="utf-8"))
+    return db
+
+
+def to_blob(vector: np.ndarray) -> bytes:
+    return np.ascontiguousarray(vector, dtype=VECTOR_DTYPE).tobytes()
+
+
+def from_blob(blob: bytes) -> np.ndarray:
+    return np.frombuffer(blob, dtype=VECTOR_DTYPE)
+
+
+def normalized(matrix: np.ndarray) -> np.ndarray:
+    """Rows scaled to length 1; a zero row stays zero."""
+    matrix = np.asarray(matrix, dtype=np.float32)
+    norms = np.linalg.norm(matrix, axis=-1, keepdims=True)
+    return matrix / np.maximum(norms, 1e-12)
+
+
+def add_image(db: sqlite3.Connection, *, kind: str, source: str, post_id: str | None = None,
+              local_path: str | None = None, thumb_path: str | None = None,
+              post_url: str | None = None, width: int = 0, height: int = 0,
+              tags: str = "", rating: str = "") -> int | None:
+    """Adds an image unless it is already known (same file, or same post of
+    the same site). Returns the new row id, or None when it was known."""
+    cursor = db.execute(
+        "INSERT OR IGNORE INTO images (kind, source, post_id, local_path, thumb_path, post_url,"
+        " width, height, tags, rating, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (kind, source, post_id, local_path, thumb_path, post_url, width, height, tags, rating, now()))
+    return cursor.lastrowid if cursor.rowcount else None
+
+
+def vectors(db: sqlite3.Connection, model: str, where: str = "1", args: tuple = ()) -> tuple[list[int], np.ndarray]:
+    """Ids and vectors of the embedded images matching `where` (on images)."""
+    rows = db.execute(
+        f"SELECT images.id, embeddings.vector FROM images JOIN embeddings ON embeddings.image_id = images.id"
+        f" WHERE embeddings.model = ? AND ({where}) ORDER BY images.id", (model, *args)).fetchall()
+    if not rows:
+        return [], np.zeros((0, 0), dtype=np.float32)
+    return [r[0] for r in rows], np.stack([from_blob(r[1]) for r in rows])
