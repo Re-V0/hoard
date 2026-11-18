@@ -144,13 +144,13 @@ QString MasonryView::actionText(CardAction action, const Pin &pin)
 {
     switch (action) {
     case CardAction::Like:
-        return pin.verdict > 0 ? tr("Liked - click to take it back (L)") : tr("Like (L)");
+        return pin.verdict > 0 ? tr("Unlike (L)") : tr("Like (L)");
     case CardAction::Hide:
-        return tr("Not for me (X)");
+        return tr("Hide (X)");
     case CardAction::Save:
         return tr("Save to the library (S)");
     case CardAction::Copy:
-        return tr("Copy the picture (Ctrl+C)");
+        return tr("Copy in full size (Ctrl+C)");
     }
     return {};
 }

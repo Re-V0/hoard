@@ -13,6 +13,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = REPO_ROOT / "schema.sql"
+# The sites B.LAIR_QT knows out of the box; the same file as its own.
+BUILTIN_SOURCES = REPO_ROOT / "sources.json"
 
 
 def _xdg(name: str, fallback: str) -> Path:
@@ -47,3 +49,18 @@ def blairqt_library() -> Path:
 
 def blairqt_settings() -> Path:
     return _xdg("XDG_CONFIG_HOME", ".config") / "blairqt" / "blairqt.conf"
+
+
+def blairqt_custom_sources() -> Path:
+    return _xdg("XDG_DATA_HOME", ".local/share") / "blairqt" / "blairqt" / "custom_sources.json"
+
+
+def custom_sources() -> Path:
+    """HOARD's own sites, in B.LAIR_QT's format."""
+    return _xdg("XDG_CONFIG_HOME", ".config") / "hoard" / "custom_sources.json"
+
+
+def originals_dir() -> Path:
+    """Originals fetched to be copied; "save" moves them instead of
+    downloading again."""
+    return cache_dir() / "originals"

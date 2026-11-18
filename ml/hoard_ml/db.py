@@ -28,7 +28,19 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
     db.executescript(paths.SCHEMA.read_text(encoding="utf-8"))
+    migrate(db)
     return db
+
+
+def migrate(db: sqlite3.Connection) -> None:
+    """Columns added after the first schema; CREATE TABLE IF NOT EXISTS
+    leaves an older table as it was."""
+    columns = {row[1] for row in db.execute("PRAGMA table_info(images)")}
+    if "file_url" not in columns:
+        db.execute("ALTER TABLE images ADD COLUMN file_url TEXT")
+    if "meta" not in columns:
+        db.execute("ALTER TABLE images ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'")
+    db.commit()
 
 
 def to_blob(vector: np.ndarray) -> bytes:
@@ -49,13 +61,15 @@ def normalized(matrix: np.ndarray) -> np.ndarray:
 def add_image(db: sqlite3.Connection, *, kind: str, source: str, post_id: str | None = None,
               local_path: str | None = None, thumb_path: str | None = None,
               post_url: str | None = None, width: int = 0, height: int = 0,
-              tags: str = "", rating: str = "") -> int | None:
+              tags: str = "", rating: str = "", file_url: str | None = None,
+              meta: str = "{}") -> int | None:
     """Adds an image unless it is already known (same file, or same post of
     the same site). Returns the new row id, or None when it was known."""
     cursor = db.execute(
         "INSERT OR IGNORE INTO images (kind, source, post_id, local_path, thumb_path, post_url,"
-        " width, height, tags, rating, added_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-        (kind, source, post_id, local_path, thumb_path, post_url, width, height, tags, rating, now()))
+        " width, height, tags, rating, added_at, file_url, meta) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (kind, source, post_id, local_path, thumb_path, post_url, width, height, tags, rating, now(),
+         file_url, meta))
     return cursor.lastrowid if cursor.rowcount else None
 
 

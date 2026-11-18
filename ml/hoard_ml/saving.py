@@ -5,24 +5,27 @@
 # License, v. 2.0. If a copy of the MPL was not distributed with this
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-"""Saving a candidate into the library: its original file, downloaded into
-a folder under the name B.LAIR_QT gives it (Danbooru_<id>.<ext>), and a row
-in B.LAIR_QT's library, written the way B.LAIR_QT's LibraryDatabase writes
-one. B.LAIR_QT reads its database on every library search, so the picture
-shows up there too; HOARD reads it back on every import.
+"""Originals: fetched to be copied in full size, or saved into the library.
+
+Saving puts the file into a folder under the name B.LAIR_QT gives it
+(<Site>_<id>.<ext>) and adds a row to B.LAIR_QT's library, written the way
+B.LAIR_QT's LibraryDatabase writes one. B.LAIR_QT reads its database on
+every library search, so the picture shows up there too; HOARD reads it
+back on every import.
 """
 
 import json
-import re
+import shutil
 import sqlite3
+import urllib.parse
 from pathlib import Path
 
 from . import boorus
 from . import db as pindb
+from . import paths
 
 # The version of B.LAIR_QT's library schema this writes (its kSchemaVersion).
 BLAIRQT_SCHEMA = 2
-_UNSAFE = re.compile(r'[\\/:*?"<>|\s]')
 
 
 class SaveError(Exception):
@@ -31,30 +34,81 @@ class SaveError(Exception):
 
 def file_name(source: str, post_id: str, ext: str) -> str:
     """B.LAIR_QT's DownloadManager names files this way."""
+    ext = boorus._UNSAFE.sub("_", ext or "")
     if not ext or len(ext) > 5:
         ext = "jpg"
-    return f"{_UNSAFE.sub('_', source)}_{_UNSAFE.sub('_', post_id)}.{_UNSAFE.sub('_', ext)}"
+    return f"{boorus.file_stem(source, post_id)}.{ext}"
 
 
-def post_details(post_id: str) -> dict:
+def _danbooru_details(post_id: str) -> tuple[str, dict, dict]:
+    """A Danbooru candidate fetched before HOARD kept file addresses."""
     post = json.loads(boorus.get(f"{boorus.BASE}/posts/{post_id}.json", boorus.API))
     if not post.get("file_url"):
         raise SaveError(f"post {post_id} has no file to download (removed, or for logged-in users only)")
-    return post
+    meta = {"score": int(post.get("score") or 0), "width": int(post.get("image_width") or 0),
+            "height": int(post.get("image_height") or 0), "source_url": post.get("source", ""),
+            "ext": post.get("file_ext", "")}
+    extra = {"tags": post.get("tag_string", ""), "rating": post.get("rating", ""),
+             "post_url": f"{boorus.BASE}/posts/{post_id}"}
+    return post["file_url"], meta, extra
 
 
-def blairqt_row(post: dict, path: Path) -> dict:
-    preview = ""
-    for variant in post.get("media_asset", {}).get("variants", []) or []:
-        if variant.get("type") == "180x180":
-            preview = variant.get("url", "")
+def candidate(db, image_id: int) -> dict:
+    row = db.execute("SELECT kind, source, post_id, file_url, meta, post_url, tags, rating, local_path"
+                     " FROM images WHERE id = ?", (image_id,)).fetchone()
+    if row is None:
+        raise SaveError(f"no image {image_id}")
+    info = dict(zip(("kind", "source", "post_id", "file_url", "meta", "post_url", "tags", "rating", "local_path"),
+                    row))
+    try:
+        info["meta"] = json.loads(info["meta"] or "{}")
+    except ValueError:
+        info["meta"] = {}
+    info["extra"] = {}
+    if info["kind"] != "library" and not info["file_url"]:
+        if info["source"] == boorus.SITE and info["post_id"]:
+            info["file_url"], info["meta"], info["extra"] = _danbooru_details(info["post_id"])
+        else:
+            raise SaveError("the address of the original is not known; find it again with “Find new”")
+    if info["file_url"] and not info["meta"].get("ext"):
+        info["meta"]["ext"] = Path(urllib.parse.urlparse(info["file_url"]).path).suffix.lstrip(".")
+    return info
+
+
+def download(url: str, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(target.name + ".part")
+    try:
+        partial.write_bytes(boorus.get(url, boorus.limiter_for(url, "images")))
+        partial.rename(target)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def original(db, image_id: int) -> Path:
+    """The full-size file of a picture: the library's own file, or the
+    original of a suggestion, downloaded once into the cache."""
+    info = candidate(db, image_id)
+    if info["kind"] == "library":
+        return Path(info["local_path"])
+    target = paths.originals_dir() / file_name(info["source"], info["post_id"], info["meta"].get("ext", ""))
+    if not target.exists():
+        download(info["file_url"], target)
+    return target
+
+
+# --- B.LAIR_QT's library -------------------------------------------------
+
+def blairqt_row(info: dict, path: Path) -> dict:
+    meta = info["meta"]
     return {
-        "source": boorus.SITE, "post_id": str(post["id"]), "file_path": str(path),
-        "file_url": post.get("file_url", ""), "preview_url": preview or post.get("preview_file_url", ""),
-        "rating": post.get("rating", ""), "score": int(post.get("score") or 0),
-        "width": int(post.get("image_width") or 0), "height": int(post.get("image_height") or 0),
-        "source_url": post.get("source", ""), "post_page_url": f"{boorus.BASE}/posts/{post['id']}",
-        "tags": post.get("tag_string", ""), "downloaded_at": pindb.now(),
+        "source": info["source"], "post_id": str(info["post_id"]), "file_path": str(path),
+        "file_url": info["file_url"] or "", "preview_url": meta.get("preview_url", ""),
+        "rating": info["extra"].get("rating", info["rating"] or ""), "score": int(meta.get("score") or 0),
+        "width": int(meta.get("width") or 0), "height": int(meta.get("height") or 0),
+        "source_url": meta.get("source_url", ""),
+        "post_page_url": info["post_url"] or info["extra"].get("post_url", ""),
+        "tags": info["extra"].get("tags", info["tags"] or ""), "downloaded_at": pindb.now(),
     }
 
 
@@ -112,50 +166,44 @@ def register_in_blairqt(path: Path, row: dict) -> None:
         con.close()
 
 
-def download(url: str, target: Path) -> None:
-    target.parent.mkdir(parents=True, exist_ok=True)
-    partial = target.with_name(target.name + ".part")
-    try:
-        partial.write_bytes(boorus.get(url, boorus.IMAGES))
-        partial.rename(target)
-    finally:
-        partial.unlink(missing_ok=True)
-
-
 def save(db, image_id: int, folder: Path, blairqt: Path | None) -> tuple[Path, bool]:
-    """Saves a candidate. Returns the file and whether B.LAIR_QT's library
-    got it. A post B.LAIR_QT already has is not downloaded again."""
+    """Saves a suggestion into the library. Returns the file and whether
+    B.LAIR_QT's library got it. A post B.LAIR_QT already has is not
+    downloaded again, nor one already fetched to be copied."""
     row = db.execute("SELECT kind, source, post_id FROM images WHERE id = ?", (image_id,)).fetchone()
     if row is None:
         raise SaveError(f"no image {image_id}")
     kind, source, post_id = row
     if kind == "library":
         raise SaveError("it is in the library already")
-    if source != boorus.SITE or not post_id:
-        raise SaveError(f"only {boorus.SITE} posts can be saved")
-
     if blairqt:
         open_blairqt(blairqt).close()  # a schema it does not know stops it before any download
-    existing = known_in_blairqt(blairqt, source, post_id) if blairqt else None
-    registered = False
-    if existing:
-        path = Path(existing)
-        post = None
-    else:
-        post = post_details(post_id)
-        path = Path(folder).resolve() / file_name(source, post_id, post.get("file_ext", ""))
-        if not path.exists():
-            download(post["file_url"], path)
-        if blairqt:
-            register_in_blairqt(blairqt, blairqt_row(post, path))
-            registered = True
 
-    update = {"id": image_id, "path": str(path)}
-    sets = "kind = 'library', local_path = :path"
-    if post:
-        update |= {"tags": post.get("tag_string", ""), "rating": post.get("rating", ""),
-                   "width": int(post.get("image_width") or 0), "height": int(post.get("image_height") or 0)}
-        sets += ", tags = :tags, rating = :rating, width = :width, height = :height"
+    existing = known_in_blairqt(blairqt, source, post_id) if blairqt else None
+    if existing:
+        db.execute("UPDATE images SET kind = 'library', local_path = ? WHERE id = ?", (existing, image_id))
+        db.commit()
+        return Path(existing), False
+
+    info = candidate(db, image_id)
+    path = Path(folder).resolve() / file_name(source, post_id, info["meta"].get("ext", ""))
+    if not path.exists():
+        cached = paths.originals_dir() / path.name
+        if cached.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(cached, path)
+        else:
+            download(info["file_url"], path)
+    registered = False
+    if blairqt:
+        register_in_blairqt(blairqt, blairqt_row(info, path))
+        registered = True
+
+    update = {"id": image_id, "path": str(path), "file_url": info["file_url"], "meta": json.dumps(info["meta"])}
+    sets = "kind = 'library', local_path = :path, file_url = :file_url, meta = :meta"
+    if info["extra"]:
+        update |= {"tags": info["extra"]["tags"], "rating": info["extra"]["rating"]}
+        sets += ", tags = :tags, rating = :rating"
     db.execute(f"UPDATE images SET {sets} WHERE id = :id", update)
     db.commit()
     return path, registered

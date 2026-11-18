@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "MainWindow.h"
+#include "Dialogs.h"
 #include "Library.h"
 #include "MasonryView.h"
 #include "Ranker.h"
@@ -19,6 +20,8 @@
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QHBoxLayout>
+#include <QHash>
 #include <QIcon>
 #include <QImageReader>
 #include <QLabel>
@@ -27,6 +30,7 @@
 #include <QMimeData>
 #include <QPlainTextEdit>
 #include <QProcess>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QStatusBar>
 #include <QTimer>
@@ -35,10 +39,13 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace {
 
-constexpr int kSimilarCount = 60;
+constexpr int kSimilarCount = 120;
 constexpr int kUndoMs = 8000;
+constexpr int kTagsInMenu = 60;
 
 // Said before CLIP is downloaded and in "About": what the model is, whose
 // it is and under which terms.
@@ -55,6 +62,13 @@ QString modelNotice()
         "uses it only locally, to compare your pictures.</p>");
 }
 
+// Commands that leave the board's order alone.
+bool keepsTheView(const QStringList &arguments)
+{
+    const QString command = arguments.value(0);
+    return command == QLatin1String("save") || command == QLatin1String("original");
+}
+
 } // namespace
 
 MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
@@ -65,6 +79,11 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
       m_backButton(new QToolButton(this)),
       m_undoButton(new QToolButton(this)),
       m_undoTimer(new QTimer(this)),
+      m_pager(new QWidget(this)),
+      m_previousButton(new QPushButton(m_pager)),
+      m_nextButton(new QPushButton(m_pager)),
+      m_moreButton(new QPushButton(m_pager)),
+      m_pageLabel(new QLabel(m_pager)),
       m_log(new QPlainTextEdit(this))
 {
     setWindowTitle(QStringLiteral("HOARD"));
@@ -89,11 +108,15 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
         const QList<QStringList> commands = plan(true);
         if (!commands.isEmpty())
             runPython(commands);
-    })->setToolTip(tr("Adds what is new in the library, searches Danbooru for your most typical "
-                      "tags, makes the vectors and trains the model again"));
+    })->setToolTip(tr("Adds what is new in the library, searches the chosen sites for your most "
+                      "typical tags, makes the vectors and trains the model again"));
     toolbar->addAction(tr("Learn again"), this, [this]() { runPython({{QStringLiteral("train")}}); })
         ->setToolTip(tr("Trains the taste model on what you keep, like and turn down"));
+    QAction *refreshAction = toolbar->addAction(tr("Refresh"), this, &MainWindow::refresh);
+    refreshAction->setShortcut(QKeySequence::Refresh);
+    refreshAction->setToolTip(tr("A new order of suggestions (F5)"));
 
+    // The board, and under it the pages.
     auto *central = new QWidget(this);
     auto *layout = new QVBoxLayout(central);
     layout->setContentsMargins(0, 8, 0, 0);
@@ -104,6 +127,29 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
     m_title->setContentsMargins(14, 0, 14, 0);
     layout->addWidget(m_title);
     layout->addWidget(m_board, 1);
+    auto *pagerLayout = new QHBoxLayout(m_pager);
+    pagerLayout->setContentsMargins(14, 4, 14, 6);
+    m_pager->setObjectName(QStringLiteral("pager"));
+    m_previousButton->setText(tr("‹ Previous"));
+    m_previousButton->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageUp));
+    m_nextButton->setText(tr("Next ›"));
+    m_nextButton->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageDown));
+    m_moreButton->setText(tr("Find more"));
+    m_moreButton->setToolTip(tr("The end of the suggestions: look for new ones on the chosen sites"));
+    pagerLayout->addStretch(1);
+    pagerLayout->addWidget(m_previousButton);
+    pagerLayout->addWidget(m_pageLabel);
+    pagerLayout->addWidget(m_nextButton);
+    pagerLayout->addWidget(m_moreButton);
+    pagerLayout->addStretch(1);
+    connect(m_previousButton, &QPushButton::clicked, this, &MainWindow::previousPage);
+    connect(m_nextButton, &QPushButton::clicked, this, &MainWindow::nextPage);
+    connect(m_moreButton, &QPushButton::clicked, this, [this]() {
+        const QList<QStringList> commands = plan(true);
+        if (!commands.isEmpty())
+            runPython(commands);
+    });
+    layout->addWidget(m_pager);
     setCentralWidget(central);
 
     auto *logDock = new QDockWidget(tr("ML log"), this);
@@ -132,48 +178,7 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolbar->addWidget(spacer);
     auto *menuButton = new QToolButton(toolbar);
-    menuButton->setObjectName(QStringLiteral("primaryMenu"));
-    menuButton->setIcon(QIcon::fromTheme(QStringLiteral("open-menu-symbolic"), QIcon::fromTheme(QStringLiteral("open-menu"))));
-    if (menuButton->icon().isNull())
-        menuButton->setText(QStringLiteral("☰"));
-    menuButton->setToolTip(tr("Main menu"));
-    menuButton->setPopupMode(QToolButton::InstantPopup);
-    auto *primary = new QMenu(menuButton);
-    primary->addAction(tr("Synchronise with the library"), this, &MainWindow::synchronize);
-    primary->addSeparator();
-    primary->addAction(tr("Library folder…"), this, &MainWindow::chooseLibraryFolder);
-    QAction *blairqt = primary->addAction(tr("Use B.LAIR_QT's library"), this, &MainWindow::useBlairqtLibrary);
-    blairqt->setCheckable(true);
-    primary->addAction(tr("Folder for saved pictures…"), this, &MainWindow::chooseSaveFolder);
-    QAction *saveToBlairqt = primary->addAction(tr("Save into B.LAIR_QT's download folder"), this, [this]() {
-        Library::setSaveFolder({});
-        statusBar()->showMessage(tr("Saving into %1").arg(QDir::toNativeSeparators(Library::saveFolder())));
-    });
-    saveToBlairqt->setCheckable(true);
-    primary->addSeparator();
-    QMenu *languages = primary->addMenu(tr("Language"));
-    auto *languageGroup = new QActionGroup(languages);
-    const QList<QPair<QString, QString>> choices{
-        {QString(), tr("As the system")}, {QStringLiteral("en"), QStringLiteral("English")},
-        {QStringLiteral("pl"), QStringLiteral("Polski")}};
-    for (const auto &[code, name] : choices) {
-        QAction *choice = languages->addAction(name, this, [this, code]() { chooseLanguage(code); });
-        choice->setCheckable(true);
-        choice->setData(code);
-        languageGroup->addAction(choice);
-    }
-    primary->addSeparator();
-    primary->addAction(tr("About HOARD"), this, &MainWindow::showAbout);
-    connect(primary, &QMenu::aboutToShow, this, [blairqt, saveToBlairqt, languageGroup]() {
-        const bool hasBlairqt = QFileInfo(Library::blairqtDatabase()).isFile();
-        blairqt->setEnabled(hasBlairqt);
-        blairqt->setChecked(Library::source().kind == Library::Source::Kind::Blairqt);
-        saveToBlairqt->setEnabled(hasBlairqt);
-        saveToBlairqt->setChecked(hasBlairqt && !Library::hasOwnSaveFolder());
-        for (QAction *choice : languageGroup->actions())
-            choice->setChecked(choice->data().toString() == Library::language());
-    });
-    menuButton->setMenu(primary);
+    buildMenu(menuButton);
     toolbar->addWidget(menuButton);
 
     askForFolder = [this]() {
@@ -208,6 +213,70 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
     QTimer::singleShot(0, this, &MainWindow::firstStart);
 }
 
+void MainWindow::buildMenu(QToolButton *button)
+{
+    button->setObjectName(QStringLiteral("primaryMenu"));
+    button->setIcon(QIcon::fromTheme(QStringLiteral("open-menu-symbolic"), QIcon::fromTheme(QStringLiteral("open-menu"))));
+    if (button->icon().isNull())
+        button->setText(QStringLiteral("☰"));
+    button->setToolTip(tr("Main menu"));
+    button->setPopupMode(QToolButton::InstantPopup);
+    auto *menu = new QMenu(button);
+    menu->addAction(tr("Synchronise with the library"), this, &MainWindow::synchronize);
+    menu->addAction(tr("Library…"), this, &MainWindow::editLibrary);
+    menu->addAction(tr("Sites…"), this, &MainWindow::editSites);
+    menu->addAction(tr("Folder for saved pictures…"), this, &MainWindow::chooseSaveFolder);
+    QAction *saveToBlairqt = menu->addAction(tr("Save into B.LAIR_QT's download folder"), this, [this]() {
+        Library::setSaveFolder({});
+        statusBar()->showMessage(tr("Saving into %1").arg(QDir::toNativeSeparators(Library::saveFolder())));
+    });
+    saveToBlairqt->setCheckable(true);
+    menu->addSeparator();
+
+    QMenu *themes = menu->addMenu(tr("Theme"));
+    themes->setObjectName(QStringLiteral("themeMenu"));
+    auto *themeGroup = new QActionGroup(themes);
+    auto addTheme = [this, themes, themeGroup](const QString &code, const QString &name) {
+        QAction *choice = themes->addAction(name, this, [code]() { Library::setTheme(code); });
+        choice->setCheckable(true);
+        choice->setData(code);
+        themeGroup->addAction(choice);
+    };
+    addTheme(QString(), tr("As the system"));
+    addTheme(QStringLiteral("blairqt"), tr("As B.LAIR_QT"));
+    themes->addSeparator();
+    for (const QString &name : Library::themeNames())
+        addTheme(name, name);
+
+    QMenu *languages = menu->addMenu(tr("Language"));
+    languages->setObjectName(QStringLiteral("languageMenu"));
+    auto *languageGroup = new QActionGroup(languages);
+    auto addLanguage = [this, languages, languageGroup](const QString &code, const QString &name) {
+        QAction *choice = languages->addAction(name, this, [this, code]() { chooseLanguage(code); });
+        choice->setCheckable(true);
+        choice->setData(code);
+        languageGroup->addAction(choice);
+    };
+    addLanguage(QString(), tr("As the system"));
+    addLanguage(QStringLiteral("blairqt"), tr("As B.LAIR_QT"));
+    languages->addSeparator();
+    for (const auto &[code, name] : Library::languages())
+        addLanguage(code, name);
+
+    menu->addSeparator();
+    menu->addAction(tr("About HOARD"), this, &MainWindow::showAbout);
+    connect(menu, &QMenu::aboutToShow, this, [saveToBlairqt, themeGroup, languageGroup]() {
+        const bool hasBlairqt = QFileInfo(Library::blairqtDatabase()).isFile();
+        saveToBlairqt->setEnabled(hasBlairqt);
+        saveToBlairqt->setChecked(hasBlairqt && !Library::hasOwnSaveFolder());
+        for (QAction *choice : themeGroup->actions())
+            choice->setChecked(choice->data().toString() == Library::theme());
+        for (QAction *choice : languageGroup->actions())
+            choice->setChecked(choice->data().toString() == Library::language());
+    });
+    button->setMenu(menu);
+}
+
 void MainWindow::firstStart()
 {
     bool hasLibrary = false;
@@ -220,26 +289,26 @@ void MainWindow::firstStart()
         return;
     }
     // Quietly: pictures B.LAIR_QT saved since, and files gone from it.
-    const Library::Source source = Library::source();
-    if (source.kind != Library::Source::Kind::Missing && QFileInfo(Library::modelFile()).isFile())
-        runPython({source.importCommand(), {QStringLiteral("embed")}}, false);
+    const Library::Setup library = Library::setup();
+    if (!library.isEmpty() && QFileInfo(Library::modelFile()).isFile())
+        runPython({library.importCommand(), {QStringLiteral("embed")}}, false);
 }
 
 QList<QStringList> MainWindow::plan(bool fetchCandidates)
 {
-    Library::Source source = Library::source();
-    if (source.kind == Library::Source::Kind::Missing) {
+    Library::Setup library = Library::setup();
+    if (library.isEmpty()) {
         const QString folder = askForFolder ? askForFolder() : QString();
         if (folder.isEmpty()) {
-            statusBar()->showMessage(tr("Without a library there is nothing to learn from - choose a folder in the menu."));
+            statusBar()->showMessage(tr("Without a library there is nothing to learn from - choose one in the menu."));
             return {};
         }
-        Library::setFolder(folder);
-        source = Library::source();
+        library.folders.append(folder);
+        Library::setSetup(library);
     }
-    QList<QStringList> commands{source.importCommand()};
+    QList<QStringList> commands{library.importCommand()};
     if (fetchCandidates)
-        commands.append({QStringLiteral("fetch")});
+        commands.append(Library::fetchCommand());
     if (!QFileInfo(Library::modelFile()).isFile()) {
         if (!askToDownloadModel || !askToDownloadModel()) {
             statusBar()->showMessage(tr("Without the CLIP model pictures have no vectors - there is nothing to compare."));
@@ -259,19 +328,24 @@ void MainWindow::synchronize()
         runPython(commands);
 }
 
-void MainWindow::chooseLibraryFolder()
+void MainWindow::editLibrary()
 {
-    const QString folder = QFileDialog::getExistingDirectory(this, tr("Library folder"), QDir::homePath());
-    if (folder.isEmpty())
+    LibraryDialog dialog(Library::setup(), this);
+    if (dialog.exec() != QDialog::Accepted)
         return;
-    Library::setFolder(folder);
+    Library::setSetup(dialog.result());
     synchronize();
 }
 
-void MainWindow::useBlairqtLibrary()
+void MainWindow::editSites()
 {
-    Library::setFolder({});
-    synchronize();
+    SitesDialog dialog(this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    Library::setSuggestFrom(dialog.chosen());
+    statusBar()->showMessage(dialog.chosen().isEmpty()
+        ? tr("No site chosen: “Find new” only reads the library.")
+        : tr("Suggestions from: %1").arg(dialog.chosen().join(QStringLiteral(", "))));
 }
 
 void MainWindow::chooseSaveFolder()
@@ -289,7 +363,10 @@ void MainWindow::chooseLanguage(const QString &code)
 {
     if (code == Library::language())
         return;
+    const QString before = Library::effectiveLanguage();
     Library::setLanguage(code);
+    if (Library::effectiveLanguage() == before)
+        return;
     const auto answer = QMessageBox::question(this, tr("Language"),
         tr("The language changes when HOARD starts again. Restart it now?"));
     if (answer == QMessageBox::Yes) {
@@ -307,16 +384,17 @@ void MainWindow::showAbout()
     box.setText(tr("<h2>HOARD %1</h2>"
                    "<p><i>Heuristic Offline Affinity &amp; Recommendation Deck</i></p>"
                    "<p>A board of pictures that learns your taste from your B.LAIR_QT library "
-                   "and finds more like them on Danbooru.</p>"
+                   "and finds more like them on booru sites.</p>"
                    "<p>© 2026 re-v0 · Mozilla Public License 2.0</p>")
                     .arg(QStringLiteral(HOARD_VERSION)));
     box.setInformativeText(modelNotice()
-        + tr("<p>The suggestions are previews from Danbooru; the pictures belong to their artists. "
+        + tr("<p>The suggestions are previews from the sites; the pictures belong to their artists. "
              "HOARD adds the pictures you save to B.LAIR_QT's library and otherwise only reads it. "
              "Full licence notes: NOTICE.md.</p>"
-             "<p>Library: %1<br>Saved pictures go to: %2</p>")
-              .arg(Library::source().describe().toHtmlEscaped(),
-                   QDir::toNativeSeparators(Library::saveFolder()).toHtmlEscaped()));
+             "<p>Library: %1<br>Saved pictures go to: %2<br>Suggestions from: %3</p>")
+              .arg(Library::setup().describe().toHtmlEscaped(),
+                   QDir::toNativeSeparators(Library::saveFolder()).toHtmlEscaped(),
+                   Library::suggestFrom().join(QStringLiteral(", ")).toHtmlEscaped()));
     box.exec();
 }
 
@@ -324,6 +402,11 @@ QString MainWindow::describe(const Pin &pin) const
 {
     return pin.postId.isEmpty() ? QFileInfo(pin.localPath).fileName()
                                 : pin.source + QStringLiteral(" #") + pin.postId;
+}
+
+int MainWindow::pageCount() const
+{
+    return std::max(1, int((m_allItems.size() + kPageSize - 1) / kPageSize));
 }
 
 void MainWindow::display(const View &view, bool remember)
@@ -335,7 +418,6 @@ void MainWindow::display(const View &view, bool remember)
 
     const QVector<Pin> &pins = m_store.pins();
     QVector<int> items;
-    QString empty;
     switch (view.mode) {
     case Mode::Feed: {
         Ranker::FeedInput input;
@@ -348,10 +430,7 @@ void MainWindow::display(const View &view, bool remember)
         for (const Ranker::FeedItem &item : feed)
             items.append(item.pin);
         m_title->setText(tr("For you"));
-        empty = tr("Nothing to show yet.\n\nClick “Find new” to look for pictures like the ones in your library.");
-        statusBar()->showMessage(m_store.taste().isValid()
-            ? tr("%n suggestion(s); taste model, interests: %1", nullptr, int(items.size())).arg(m_store.interests().rows())
-            : tr("%n suggestion(s); the taste model is not trained yet", nullptr, int(items.size())));
+        m_emptyText = tr("Nothing to show yet.\n\nClick “Find new” to look for pictures like the ones in your library.");
         break;
     }
     case Mode::Library:
@@ -360,9 +439,8 @@ void MainWindow::display(const View &view, bool remember)
                 items.append(i);
         }
         m_title->setText(tr("Library"));
-        empty = tr("The library is empty.\n\nHOARD takes pictures from B.LAIR_QT's library, "
-                   "and without it from a folder you choose in the menu.");
-        statusBar()->showMessage(tr("%n picture(s)", nullptr, int(items.size())));
+        m_emptyText = tr("The library is empty.\n\nHOARD takes pictures from B.LAIR_QT's library and the "
+                         "folders you choose in ☰ → Library.");
         break;
     case Mode::Liked:
         for (int i = 0; i < pins.size(); ++i) {
@@ -370,8 +448,7 @@ void MainWindow::display(const View &view, bool remember)
                 items.append(i);
         }
         m_title->setText(tr("Liked"));
-        empty = tr("Nothing liked yet. Point at a picture and click ♥ (or press L).");
-        statusBar()->showMessage(tr("%n liked", nullptr, int(items.size())));
+        m_emptyText = tr("Nothing liked yet. Point at a picture and click ♥ (or press L).");
         break;
     case Mode::Similar: {
         const Pin &pin = pins.at(view.pin);
@@ -383,16 +460,65 @@ void MainWindow::display(const View &view, bool remember)
                 items.append(index);
         }
         m_title->setText(tr("Like: %1").arg(describe(pin)));
-        statusBar()->showMessage(tr("First the picture you clicked, then the most alike"));
         break;
     }
     }
-    m_board->setItems(&pins, items, empty);
+    m_allItems = items;
+    showPage(view.page);
 }
 
-void MainWindow::showFeed() { display({Mode::Feed, -1}, true); }
-void MainWindow::showLibrary() { display({Mode::Library, -1}, true); }
-void MainWindow::showLiked() { display({Mode::Liked, -1}, true); }
+void MainWindow::showPage(int page)
+{
+    m_view.page = std::clamp(page, 0, pageCount() - 1);
+    const int first = m_view.page * kPageSize;
+    m_board->setItems(&m_store.pins(), m_allItems.mid(first, kPageSize), m_emptyText);
+
+    const int count = pageCount();
+    const bool last = m_view.page == count - 1;
+    m_previousButton->setEnabled(m_view.page > 0);
+    m_nextButton->setEnabled(!last);
+    m_pageLabel->setText(tr("Page %1 of %2").arg(m_view.page + 1).arg(count));
+    m_previousButton->setVisible(count > 1);
+    m_nextButton->setVisible(count > 1);
+    m_pageLabel->setVisible(count > 1);
+    // At the end of the suggestions: more, from the sites.
+    m_moreButton->setVisible(m_view.mode == Mode::Feed && last);
+    m_pager->setVisible(count > 1 || m_moreButton->isVisibleTo(m_pager));
+
+    const int total = int(m_allItems.size());
+    switch (m_view.mode) {
+    case Mode::Feed:
+        statusBar()->showMessage(m_store.taste().isValid()
+            ? tr("%n suggestion(s); taste model, interests: %1", nullptr, total).arg(m_store.interests().rows())
+            : tr("%n suggestion(s); the taste model is not trained yet", nullptr, total));
+        break;
+    case Mode::Library:
+        statusBar()->showMessage(tr("%n picture(s)", nullptr, total));
+        break;
+    case Mode::Liked:
+        statusBar()->showMessage(tr("%n liked", nullptr, total));
+        break;
+    case Mode::Similar:
+        statusBar()->showMessage(tr("First the picture you clicked, then the most alike"));
+        break;
+    }
+}
+
+void MainWindow::nextPage()
+{
+    if (m_view.page + 1 < pageCount())
+        showPage(m_view.page + 1);
+}
+
+void MainWindow::previousPage()
+{
+    if (m_view.page > 0)
+        showPage(m_view.page - 1);
+}
+
+void MainWindow::showFeed() { display({Mode::Feed, -1, 0}, true); }
+void MainWindow::showLibrary() { display({Mode::Library, -1, 0}, true); }
+void MainWindow::showLiked() { display({Mode::Liked, -1, 0}, true); }
 
 void MainWindow::showSimilar(int pinIndex)
 {
@@ -402,7 +528,7 @@ void MainWindow::showSimilar(int pinIndex)
         statusBar()->showMessage(tr("This picture has no vector yet - “Find new” makes it."));
         return;
     }
-    display({Mode::Similar, pinIndex}, true);
+    display({Mode::Similar, pinIndex, 0}, true);
 }
 
 void MainWindow::goBack()
@@ -413,24 +539,55 @@ void MainWindow::goBack()
     display(previous, false);
 }
 
-void MainWindow::reload(bool keepPlace)
+void MainWindow::refresh()
 {
-    const int scroll = m_board->verticalScrollBar()->value();
-    // A picture shown as "like this" keeps its view if it is still there.
     const qint64 similarId = m_view.mode == Mode::Similar ? m_store.pins().at(m_view.pin).id : 0;
     // Pin indices change with the reload: the history would point elsewhere.
     m_store.reload();
     m_history.clear();
     m_blacklist = Ranker::blairqtBlacklist(QStringLiteral("Danbooru"));
-    View view{m_view.mode, -1};
+    View view{m_view.mode, -1, 0};
     if (view.mode == Mode::Similar) {
         view.pin = m_store.indexOfId(similarId);
         if (view.pin < 0 || m_store.pins().at(view.pin).vectorRow < 0)
-            view = {Mode::Feed, -1};
+            view = {Mode::Feed, -1, 0};
     }
     display(view, false);
-    if (keepPlace)
-        m_board->verticalScrollBar()->setValue(scroll);
+}
+
+void MainWindow::reload()
+{
+    // The same pictures, by id: indices change with the reload.
+    QVector<qint64> ids;
+    ids.reserve(m_allItems.size());
+    for (const int index : std::as_const(m_allItems))
+        ids.append(m_store.pins().at(index).id);
+    const qint64 similarId = m_view.mode == Mode::Similar ? m_store.pins().at(m_view.pin).id : 0;
+    const int scroll = m_board->verticalScrollBar()->value();
+    const int page = m_view.page;
+
+    m_store.reload();
+    QHash<qint64, int> indexOf;
+    for (int i = 0; i < m_store.pins().size(); ++i)
+        indexOf.insert(m_store.pins().at(i).id, i);
+    m_allItems.clear();
+    for (const qint64 id : std::as_const(ids)) {
+        const int index = indexOf.value(id, -1);
+        if (index >= 0)
+            m_allItems.append(index);
+    }
+    // Views behind this one hold old indices.
+    m_history.clear();
+    m_backButton->setEnabled(false);
+    if (m_view.mode == Mode::Similar) {
+        m_view.pin = indexOf.value(similarId, -1);
+        if (m_view.pin < 0) {
+            display({Mode::Feed, -1, 0}, false);
+            return;
+        }
+    }
+    showPage(page);
+    m_board->verticalScrollBar()->setValue(scroll);
 }
 
 void MainWindow::act(int pinIndex, MasonryView::CardAction action)
@@ -462,12 +619,14 @@ void MainWindow::judge(int pinIndex, int verdict)
         return;
     }
     // "Not for me" leaves every view but the library; the rest just redraws.
-    if (verdict < 0 && !m_store.pins().at(pinIndex).isLibrary())
+    const bool leaves = (verdict < 0 && !m_store.pins().at(pinIndex).isLibrary())
+        || (verdict <= 0 && m_view.mode == Mode::Liked);
+    if (leaves) {
+        m_allItems.removeAll(pinIndex);
         m_board->removePin(pinIndex);
-    else if (verdict <= 0 && m_view.mode == Mode::Liked)
-        m_board->removePin(pinIndex);
-    else
+    } else {
         m_board->refreshPin(pinIndex);
+    }
     if (verdict < 0) {
         m_undoId = m_store.pins().at(pinIndex).id;
         m_undoVerdict = before;
@@ -491,13 +650,21 @@ void MainWindow::undo()
         return;
     m_undoButton->hide();
     m_undoTimer->stop();
-    const int index = m_store.indexOfId(m_undoId);
+    const qint64 id = m_undoId;
     m_undoId = 0;
+    const int index = m_store.indexOfId(id);
     if (index < 0 || !m_store.setVerdict(index, m_undoVerdict))
         return;
+    // Back where it was: worked out again, on the same page.
+    const int page = m_view.page;
     const QVector<View> history = m_history;
-    reload(true);
-    m_history = history;
+    const qint64 similarId = m_view.mode == Mode::Similar ? m_store.pins().at(m_view.pin).id : 0;
+    m_store.reload();
+    View view{m_view.mode, m_view.mode == Mode::Similar ? m_store.indexOfId(similarId) : -1, page};
+    if (view.mode == Mode::Similar && view.pin < 0)
+        view = {Mode::Feed, -1, 0};
+    display(view, false);
+    m_history = view.mode == m_view.mode ? history : QVector<View>();
     m_backButton->setEnabled(!m_history.isEmpty());
     statusBar()->showMessage(tr("It is back."));
 }
@@ -507,75 +674,104 @@ void MainWindow::save(int pinIndex)
     const Pin &pin = m_store.pins().at(pinIndex);
     if (pin.isLibrary() || pin.postId.isEmpty())
         return;
-    runPython({Library::saveCommand(pin.id)}, false);
-    statusBar()->showMessage(tr("Saving %1 into %2…").arg(describe(pin), QDir::toNativeSeparators(Library::saveFolder())));
+    const QString name = describe(pin);
+    runJob({Library::saveCommand(pin.id), [this, name](bool ok, const QString &) {
+                statusBar()->showMessage(ok ? tr("Saved %1 to the library.").arg(name)
+                                            : tr("Saving failed - details in the ML log."), 5000);
+            }});
+    statusBar()->showMessage(tr("Saving %1 into %2…").arg(name, QDir::toNativeSeparators(Library::saveFolder())));
+}
+
+bool MainWindow::copyFile(const QString &path, const QString &address)
+{
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    // A huge original is still copied whole: the clipboard is for the file.
+    reader.setAllocationLimit(1024);
+    const QImage image = reader.read();
+    if (image.isNull()) {
+        statusBar()->showMessage(tr("Could not read %1").arg(QDir::toNativeSeparators(path)));
+        return false;
+    }
+    auto *data = new QMimeData;
+    data->setImageData(image);
+    data->setUrls({QUrl::fromLocalFile(path)});
+    data->setText(address.isEmpty() ? path : address);
+    QGuiApplication::clipboard()->setMimeData(data);
+    statusBar()->showMessage(tr("Copied the picture (%1 × %2)").arg(image.width()).arg(image.height()), 4000);
+    return true;
 }
 
 void MainWindow::copyPicture(int pinIndex)
 {
-    const Pin &pin = m_store.pins().at(pinIndex);
-    QImageReader reader(pin.imagePath());
-    reader.setAutoTransform(true);
-    const QImage image = reader.read();
-    if (image.isNull()) {
-        statusBar()->showMessage(tr("Could not read %1").arg(QDir::toNativeSeparators(pin.imagePath())));
+    const Pin pin = m_store.pins().at(pinIndex);
+    if (!pin.localPath.isEmpty()) {
+        copyFile(pin.localPath, pin.postUrl);
         return;
     }
-    auto *data = new QMimeData;
-    data->setImageData(image);
-    if (!pin.localPath.isEmpty())
-        data->setUrls({QUrl::fromLocalFile(pin.localPath)});
-    data->setText(pin.postUrl.isEmpty() ? pin.localPath : pin.postUrl);
-    QGuiApplication::clipboard()->setMimeData(data);
-    statusBar()->showMessage(pin.localPath.isEmpty()
-        ? tr("Copied the preview (%1 × %2); “Save to the library” gets the original").arg(image.width()).arg(image.height())
-        : tr("Copied the picture (%1 × %2)").arg(image.width()).arg(image.height()), 4000);
+    // A suggestion: its original, fetched into the cache once.
+    statusBar()->showMessage(tr("Fetching the original of %1…").arg(describe(pin)));
+    runJob({{QStringLiteral("original"), QString::number(pin.id)}, [this, address = pin.postUrl](bool ok, const QString &output) {
+                const qsizetype at = output.lastIndexOf(QLatin1String("original: "));
+                if (!ok || at < 0) {
+                    statusBar()->showMessage(tr("Could not fetch the original - details in the ML log."), 5000);
+                    return;
+                }
+                copyFile(output.mid(at + 10).section(QLatin1Char('\n'), 0, 0).trimmed(), address);
+            }});
 }
 
 void MainWindow::openMenu(int pinIndex, const QPoint &globalPos)
 {
     const Pin pin = m_store.pins().at(pinIndex);
     QMenu menu(this);
-    if (pin.verdict <= 0)
-        menu.addAction(tr("Like"), this, [this, pinIndex]() { judge(pinIndex, 1); })->setShortcut(Qt::Key_L);
-    if (pin.verdict >= 0 && !pin.isLibrary())
-        menu.addAction(tr("Not for me"), this, [this, pinIndex]() { judge(pinIndex, -1); })->setShortcut(Qt::Key_X);
-    if (pin.verdict != 0)
-        menu.addAction(tr("Take back the verdict"), this, [this, pinIndex]() { judge(pinIndex, 0); });
-    menu.addAction(tr("More like this"), this, [this, pinIndex]() { showSimilar(pinIndex); });
+    menu.addAction(pin.verdict > 0 ? tr("Unlike") : tr("Like"), this, [this, pinIndex, liked = pin.verdict > 0]() {
+        judge(pinIndex, liked ? 0 : 1);
+    })->setShortcut(Qt::Key_L);
+    if (!pin.isLibrary()) {
+        menu.addAction(pin.verdict < 0 ? tr("Show again") : tr("Hide"), this, [this, pinIndex, hidden = pin.verdict < 0]() {
+            judge(pinIndex, hidden ? 0 : -1);
+        })->setShortcut(Qt::Key_X);
+    }
+    menu.addAction(tr("Similar"), this, [this, pinIndex]() { showSimilar(pinIndex); });
     menu.addSeparator();
     if (!pin.isLibrary() && !pin.postId.isEmpty())
-        menu.addAction(tr("Save to the library"), this, [this, pinIndex]() { save(pinIndex); })->setShortcut(Qt::Key_S);
-    menu.addAction(tr("Copy the picture"), this, [this, pinIndex]() { copyPicture(pinIndex); })->setShortcut(QKeySequence::Copy);
+        menu.addAction(tr("Save"), this, [this, pinIndex]() { save(pinIndex); })->setShortcut(Qt::Key_S);
+    menu.addAction(tr("Copy"), this, [this, pinIndex]() { copyPicture(pinIndex); })->setShortcut(QKeySequence::Copy);
     if (!pin.postUrl.isEmpty()) {
-        menu.addAction(tr("Copy the post's address"), this, [url = pin.postUrl]() {
-            QGuiApplication::clipboard()->setText(url);
-        });
+        menu.addAction(tr("Copy link"), this, [url = pin.postUrl]() { QGuiApplication::clipboard()->setText(url); });
     }
     if (!pin.localPath.isEmpty()) {
-        menu.addAction(tr("Copy the file's path"), this, [path = pin.localPath]() {
+        menu.addAction(tr("Copy path"), this, [path = pin.localPath]() {
             QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path));
         });
     }
     menu.addSeparator();
-    if (!pin.postUrl.isEmpty()) {
-        menu.addAction(tr("Open the post in the browser"), this, [url = pin.postUrl]() {
-            QDesktopServices::openUrl(QUrl(url));
-        });
-    }
+    if (!pin.postUrl.isEmpty())
+        menu.addAction(tr("Open post"), this, [url = pin.postUrl]() { QDesktopServices::openUrl(QUrl(url)); });
     if (!pin.localPath.isEmpty()) {
-        menu.addAction(tr("Open the file"), this, [path = pin.localPath]() {
+        menu.addAction(tr("Open file"), this, [path = pin.localPath]() {
             QDesktopServices::openUrl(QUrl::fromLocalFile(path));
         });
-        menu.addAction(tr("Show in the folder"), this, [path = pin.localPath]() {
-            QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
-        });
+        const QString folder = QFileInfo(pin.localPath).absolutePath();
+        menu.addAction(tr("Open folder"), this, [folder]() { QDesktopServices::openUrl(QUrl::fromLocalFile(folder)); });
+        menu.addAction(tr("Leave out this folder"), this, [this, folder]() {
+            const auto answer = QMessageBox::question(this, tr("Leave out this folder"),
+                tr("Leave %1 out of the library? HOARD forgets its pictures; the files stay.")
+                    .arg(QDir::toNativeSeparators(folder)));
+            if (answer != QMessageBox::Yes)
+                return;
+            Library::excludeFolder(folder);
+            synchronize();
+        })->setToolTip(QDir::toNativeSeparators(folder));
     }
     if (!pin.tags.isEmpty()) {
         menu.addSeparator();
-        QAction *tags = menu.addAction(pin.tags.left(120) + (pin.tags.size() > 120 ? QStringLiteral("…") : QString()));
+        QAction *tags = menu.addAction(pin.tags.left(kTagsInMenu) + (pin.tags.size() > kTagsInMenu ? QStringLiteral("…") : QString()));
+        tags->setToolTip(pin.tags);
         tags->setEnabled(false);
     }
+    menu.setToolTipsVisible(true);
     menu.exec(globalPos);
 }
 
@@ -585,23 +781,40 @@ void MainWindow::runPython(const QList<QStringList> &commands, bool showLog)
         pythonHook(commands);
         return;
     }
-    m_pythonQueue.append(commands);
     if (showLog) {
         if (QDockWidget *dock = findChild<QDockWidget *>(QStringLiteral("mlLogDock")))
             dock->show();
     }
-    if (!m_python)
-        runNextPython();
+    for (const QStringList &arguments : commands)
+        runJob({arguments, {}});
 }
 
-void MainWindow::runNextPython()
+void MainWindow::runJob(const Job &job)
 {
-    if (m_pythonQueue.isEmpty()) {
-        reload(true);
+    if (pythonHook) {
+        pythonHook({job.arguments});
         return;
     }
-    const QStringList arguments = m_pythonQueue.takeFirst();
-    const QString command = arguments.join(QLatin1Char(' '));
+    m_queue.append(job);
+    if (!m_python)
+        runNext();
+}
+
+void MainWindow::runNext()
+{
+    if (m_queue.isEmpty()) {
+        // What ran changed what the view would hold, or only details of it.
+        if (m_refreshAfter)
+            refresh();
+        else
+            reload();
+        m_refreshAfter = false;
+        return;
+    }
+    const Job job = m_queue.takeFirst();
+    if (!keepsTheView(job.arguments))
+        m_refreshAfter = true;
+    m_output.clear();
     m_python = new QProcess(this);
     m_python->setWorkingDirectory(Library::mlDirectory());
     m_python->setProcessChannelMode(QProcess::MergedChannels);
@@ -612,38 +825,40 @@ void MainWindow::runNextPython()
     env.insert(QStringLiteral("PYTHONUNBUFFERED"), QStringLiteral("1"));
     m_python->setProcessEnvironment(env);
     connect(m_python, &QProcess::readyRead, this, [this]() {
-        m_log->appendPlainText(QString::fromUtf8(m_python->readAll()).trimmed());
+        const QString text = QString::fromUtf8(m_python->readAll());
+        m_output += text;
+        m_log->appendPlainText(text.trimmed());
     });
     connect(m_python, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart)
             m_log->appendPlainText(tr("python3 could not be started: %1").arg(m_python->errorString()));
     });
-    connect(m_python, &QProcess::finished, this, [this, arguments](int code, QProcess::ExitStatus status) {
+    connect(m_python, &QProcess::finished, this, [this, job](int code, QProcess::ExitStatus status) {
         m_python->deleteLater();
         m_python = nullptr;
-        const bool saving = arguments.value(0) == QLatin1String("save");
-        if (status != QProcess::NormalExit || code != 0) {
-            // A failed save does not stop what waits behind it.
-            if (!saving)
-                m_pythonQueue.clear();
-            statusBar()->showMessage(saving ? tr("Saving failed - details in the ML log.")
-                                            : tr("“%1” failed - details in the ML log.").arg(arguments.value(0)));
+        const bool ok = status == QProcess::NormalExit && code == 0;
+        const QString command = job.arguments.value(0);
+        if (job.done) {
+            job.done(ok, m_output);
+        } else if (!ok) {
+            statusBar()->showMessage(tr("“%1” failed - details in the ML log.").arg(command));
+        } else if (m_queue.isEmpty()) {
+            statusBar()->showMessage(tr("Done."), 4000);
+        }
+        if (!ok) {
             if (QDockWidget *dock = findChild<QDockWidget *>(QStringLiteral("mlLogDock")))
                 dock->show();
-            if (m_pythonQueue.isEmpty())
-                reload(true);
-            else
-                runNextPython();
-            return;
+            // A failed step stops the steps behind it; saves and copies do not.
+            if (!keepsTheView(job.arguments)) {
+                m_queue.erase(std::remove_if(m_queue.begin(), m_queue.end(),
+                                             [](const Job &waiting) { return !keepsTheView(waiting.arguments); }),
+                              m_queue.end());
+            }
         }
-        if (saving)
-            statusBar()->showMessage(tr("Saved to the library."), 4000);
-        else if (m_pythonQueue.isEmpty())
-            statusBar()->showMessage(tr("Done."), 4000);
-        runNextPython();
+        runNext();
     });
-    m_log->appendPlainText(QStringLiteral("$ python3 -m hoard_ml ") + command);
-    if (arguments.value(0) != QLatin1String("save"))
-        statusBar()->showMessage(tr("Python: %1…").arg(arguments.value(0)));
-    m_python->start(QStringLiteral("python3"), QStringList{QStringLiteral("-m"), QStringLiteral("hoard_ml")} + arguments);
+    m_log->appendPlainText(QStringLiteral("$ python3 -m hoard_ml ") + job.arguments.join(QLatin1Char(' ')));
+    if (!keepsTheView(job.arguments))
+        statusBar()->showMessage(tr("Python: %1…").arg(job.arguments.value(0)));
+    m_python->start(QStringLiteral("python3"), QStringList{QStringLiteral("-m"), QStringLiteral("hoard_ml")} + job.arguments);
 }

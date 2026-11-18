@@ -7,6 +7,7 @@
 
 // Tests of the C++ half: the layout, the ranking, the database as the
 // Python half writes it, and the window driven offscreen. No network.
+#include "Dialogs.h"
 #include "Library.h"
 #include "MainWindow.h"
 #include "MasonryView.h"
@@ -24,6 +25,10 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
+#include <QListWidget>
+#include <QPushButton>
+#include <QSettings>
 #include <QMenu>
 #include <QToolButton>
 #include <QImage>
@@ -443,10 +448,8 @@ void testWindow()
 
     window.showFeed();
     const int disliked = board->items().first();
-    QMetaObject::invokeMethod(&window, [&window, disliked]() {
-        window.store().setVerdict(disliked, -1);
-    });
-    window.reload();
+    window.store().setVerdict(disliked, -1);
+    window.refresh();
     check("\"not for me\" leaves the feed", !board->items().contains(disliked) && board->items().size() == 8);
     QFile::remove(blairqtConf);
     check("a hit test finds the card under a point",
@@ -469,21 +472,37 @@ void testLibrarySource()
     QFile::remove(Library::blairqtDatabase());
     QFile::remove(Library::modelFile());
 
-    check("without B.LAIR_QT and a folder there is nothing", Library::source().kind == Library::Source::Kind::Missing
-              && Library::source().importCommand().isEmpty());
+    check("without B.LAIR_QT and a folder there is nothing",
+          Library::setup().isEmpty() && Library::setup().importCommand().isEmpty());
     touch(Library::blairqtDatabase());
-    const Library::Source blairqt = Library::source();
-    check("B.LAIR_QT's library is the default", blairqt.kind == Library::Source::Kind::Blairqt
-              && blairqt.importCommand() == QStringList{QStringLiteral("import-library"), QStringLiteral("--blairqt"),
-                                                        Library::blairqtDatabase()},
-          blairqt.importCommand().join(QLatin1Char(' ')));
-    Library::setFolder(QStringLiteral("/pictures/kept/"));
-    check("a folder the user chose comes first", Library::source().kind == Library::Source::Kind::Folder
-              && Library::source().importCommand().last() == QLatin1String("/pictures/kept"));
-    check("and is kept in HOARD's own settings", QFileInfo(Library::settingsPath()).isFile()
+    const QStringList blairqt = Library::setup().importCommand();
+    check("B.LAIR_QT's library is the default", blairqt.mid(0, 3) == QStringList({QStringLiteral("import-library"),
+                                                     QStringLiteral("--blairqt"), Library::blairqtDatabase()}),
+          blairqt.join(QLatin1Char(' ')));
+    check("and saved pictures stay in it", blairqt.mid(blairqt.size() - 2)
+              == QStringList({QStringLiteral("--keep"), Library::saveFolder()}));
+
+    Library::setSetup({true, {QStringLiteral("/pictures/kept/")}, {QStringLiteral("/pictures/kept/Grabber")}});
+    const QStringList both = Library::setup().importCommand();
+    check("folders join B.LAIR_QT's library", both.contains(QStringLiteral("--blairqt"))
+              && both.indexOf(QStringLiteral("/pictures/kept")) == both.indexOf(QStringLiteral("--folder")) + 1,
+          both.join(QLatin1Char(' ')));
+    check("and a folder can be left out", both.indexOf(QStringLiteral("/pictures/kept/Grabber"))
+              == both.indexOf(QStringLiteral("--exclude")) + 1);
+    check("the choice is kept in HOARD's own settings", QFileInfo(Library::settingsPath()).isFile()
               && Library::settingsPath().endsWith(QLatin1String("/hoard/hoard.conf")));
-    Library::setFolder({});
-    check("no folder goes back to B.LAIR_QT", Library::source().kind == Library::Source::Kind::Blairqt);
+    Library::setSetup({false, {QStringLiteral("/pictures/kept")}, {}});
+    check("B.LAIR_QT's library can be turned off", Library::setup().importCommand().contains(QStringLiteral("--no-blairqt")));
+    Library::excludeFolder(QStringLiteral("/pictures/kept/old"));
+    check("leaving out one more folder", Library::setup().excluded == QStringList{QStringLiteral("/pictures/kept/old")});
+    {
+        QFile::remove(Library::settingsPath());
+        QSettings old(Library::settingsPath(), QSettings::IniFormat);
+        old.setValue(QStringLiteral("library/folder"), QStringLiteral("/from/0.1"));
+    }
+    check("HOARD 0.1's one folder becomes the library", Library::setup().folders == QStringList{QStringLiteral("/from/0.1")}
+              && !Library::setup().useBlairqt);
+    QFile::remove(Library::settingsPath());
     check("the Python half is found", QFileInfo(Library::mlDirectory() + QStringLiteral("/hoard_ml/__main__.py")).isFile(),
           Library::mlDirectory());
 
@@ -500,9 +519,9 @@ void testLibrarySource()
     check("without the model, a no to the download plans nothing", window.plan(true).isEmpty() && modelAsked == 1);
     modelAnswer = true;
     const QList<QStringList> full = window.plan(true);
-    const QList<QStringList> expected{
-        {QStringLiteral("import-library"), QStringLiteral("--blairqt"), Library::blairqtDatabase()},
-        {QStringLiteral("fetch")}, {QStringLiteral("fetch-model")}, {QStringLiteral("embed")}, {QStringLiteral("train")}};
+    const QList<QStringList> expected{Library::setup().importCommand(),
+                                      {QStringLiteral("fetch"), QStringLiteral("--source"), QStringLiteral("Danbooru")},
+                                      {QStringLiteral("fetch-model")}, {QStringLiteral("embed")}, {QStringLiteral("train")}};
     check("a yes downloads it before the vectors", full == expected);
     touch(Library::modelFile());
     check("with the model there, nothing is asked", window.plan(false).size() == 3 && modelAsked == 2);
@@ -513,12 +532,13 @@ void testLibrarySource()
           window.plan(false).isEmpty() && folderAsked == 1);
     folderAnswer = dir.path();
     const QList<QStringList> fromFolder = window.plan(false);
-    check("the chosen folder is imported", !fromFolder.isEmpty()
-              && fromFolder.first() == QStringList{QStringLiteral("import-library"), QStringLiteral("--folder"), dir.path()});
-    check("and remembered", Library::source().kind == Library::Source::Kind::Folder && window.plan(false).size() == 3
+    check("the chosen folder is imported", !fromFolder.isEmpty() && fromFolder.first().contains(QStringLiteral("--no-blairqt"))
+              && fromFolder.first().indexOf(dir.path()) == fromFolder.first().indexOf(QStringLiteral("--folder")) + 1,
+          fromFolder.value(0).join(QLatin1Char(' ')));
+    check("and remembered", Library::setup().folders == QStringList{dir.path()} && window.plan(false).size() == 3
               && folderAsked == 2);
 
-    Library::setFolder({});
+    Library::setSetup({});
     folderAnswer.clear();
     const int before = folderAsked;
     QCoreApplication::processEvents();
@@ -532,7 +552,14 @@ void testLibrarySource()
             about = about || action->text() == QLatin1String("About HOARD");
     }
     check("the primary menu has About", about);
+    check("and themes and languages", window.findChild<QMenu *>(QStringLiteral("themeMenu"))
+              && window.findChild<QMenu *>(QStringLiteral("languageMenu")));
     check("the window has HOARD's icon", !window.windowIcon().isNull());
+
+    LibraryDialog dialog({true, {QStringLiteral("/a")}, {QStringLiteral("/a/b")}});
+    const Library::Setup edited = dialog.result();
+    check("the library dialog shows and returns the folders", dialog.folderList()->count() == 1
+              && edited.folders == QStringList{QStringLiteral("/a")} && edited.excluded == QStringList{QStringLiteral("/a/b")});
 
     QFile::remove(Library::settingsPath());
     QFile::remove(Library::modelFile());
@@ -548,31 +575,39 @@ void click(QWidget *viewport, const QPoint &pos)
     QCoreApplication::sendEvent(viewport, &release);
 }
 
-void testCards()
+// A board of `candidates` suggestions and one kept picture, all Danbooru posts.
+QString boardDatabase(const QTemporaryDir &dir, int candidates, QString *keptFile = nullptr)
 {
-    begin("The buttons on a card, the keys, undo, the clipboard, saving");
-    QFile::remove(Library::settingsPath());
-    QFile::remove(Library::blairqtDatabase());
-    QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("hoard.sqlite3"));
     {
         PinStore create;
         create.open(path);
     }
     std::mt19937 random(5);
-    QString keptFile;
-    {
-        FakeMl ml(path);
-        keptFile = picture(dir, QStringLiteral("kept.png"), QSize(300, 400), Qt::red);
-        ml.image(QStringLiteral("library"), keptFile, 300, 400, unit(8, 0, 0.05f, random));
-        for (int i = 0; i < 6; ++i) {
-            ml.image(QStringLiteral("candidate"), picture(dir, QStringLiteral("c%1.png").arg(i), QSize(300, 300), Qt::blue),
-                     300, 300, unit(8, 0, 0.3f, random));
-        }
-        QSqlQuery q(ml.db);
-        q.exec(QStringLiteral("UPDATE images SET source = 'Danbooru', post_id = id, post_url = 'https://d/posts/' || id"
-                              " WHERE kind = 'candidate'"));
+    FakeMl ml(path);
+    const QString kept = picture(dir, QStringLiteral("kept.png"), QSize(300, 400), Qt::red);
+    if (keptFile)
+        *keptFile = kept;
+    ml.image(QStringLiteral("library"), kept, 300, 400, unit(8, 0, 0.05f, random));
+    // Small files: the card's size comes from width and height.
+    for (int i = 0; i < candidates; ++i) {
+        ml.image(QStringLiteral("candidate"), picture(dir, QStringLiteral("c%1.png").arg(i), QSize(30, 30), Qt::blue),
+                 300, 300, unit(8, 1, 0.3f, random));
     }
+    QSqlQuery q(ml.db);
+    q.exec(QStringLiteral("UPDATE images SET source = 'Danbooru', post_id = id, post_url = 'https://d/posts/' || id"
+                          " WHERE kind = 'candidate'"));
+    return path;
+}
+
+void testCards()
+{
+    begin("The buttons on a card, the keys, undo, the clipboard, saving");
+    QFile::remove(Library::settingsPath());
+    QFile::remove(Library::blairqtDatabase());
+    QTemporaryDir dir;
+    QString keptFile;
+    const QString path = boardDatabase(dir, 6, &keptFile);
 
     MainWindow window(path);
     QList<QStringList> ran;
@@ -580,6 +615,7 @@ void testCards()
     window.resize(1000, 800);
     window.show();
     QCoreApplication::processEvents();
+    ran.clear();
     MasonryView *board = window.board();
     QWidget *viewport = board->viewport();
     const int first = board->items().value(0, -1);
@@ -625,13 +661,41 @@ void testCards()
     QCoreApplication::sendEvent(board, &l);
     check("L likes it", window.store().pins().at(second).verdict == 1);
 
+    const qint64 savedId = window.store().pins().at(second).id;
     click(viewport, board->actionRect(second, Action::Save).center());
     const QStringList save = ran.value(0);
     check("save asks Python for the original", save.value(0) == QLatin1String("save")
-              && save.value(1) == QString::number(window.store().pins().at(second).id)
+              && save.value(1) == QString::number(savedId)
               && save.value(2) == QLatin1String("--folder") && save.contains(QStringLiteral("--no-blairqt")),
           save.join(QLatin1Char(' ')));
     check("into ~/Pictures/HOARD without B.LAIR_QT or a folder", save.value(3).endsWith(QLatin1String("/HOARD")), save.value(3));
+
+    // What Python does when it saves; the board keeps its order.
+    const QVector<int> order = board->items();
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("saving"));
+        db.setDatabaseName(path);
+        db.open();
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral("UPDATE images SET kind = 'library', local_path = ? WHERE id = ?"));
+        q.addBindValue(keptFile + QStringLiteral(".saved.png"));
+        q.addBindValue(savedId);
+        q.exec();
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(QStringLiteral("saving"));
+    QVector<qint64> idsBefore, idsAfter;
+    for (const int index : order)
+        idsBefore.append(window.store().pins().at(index).id);
+    window.reload();
+    for (const int index : board->items())
+        idsAfter.append(window.store().pins().at(index).id);
+    check("a saved picture stays where it was", idsBefore == idsAfter);
+    const int savedIndex = window.store().indexOfId(savedId);
+    check("now marked as yours, without save or hide", savedIndex >= 0 && window.store().pins().at(savedIndex).isLibrary()
+              && MasonryView::actionsFor(window.store().pins().at(savedIndex)) == QVector<Action>({Action::Like, Action::Copy}));
+    window.refresh();
+    check("until the view is worked out again", !board->items().contains(window.store().indexOfId(savedId)));
 
     touch(Library::blairqtDatabase());
     const QStringList intoBlairqt = Library::saveCommand(7);
@@ -648,30 +712,165 @@ void testCards()
     QGuiApplication::clipboard()->clear();
     window.copyPicture(window.store().indexOfId(1));
     const QMimeData *copied = QGuiApplication::clipboard()->mimeData();
-    check("copy puts the picture on the clipboard", copied && copied->hasImage()
+    check("copy puts the whole picture on the clipboard", copied && copied->hasImage()
               && qvariant_cast<QImage>(copied->imageData()).size() == QSize(300, 400));
     check("with its file", copied && copied->urls().value(0) == QUrl::fromLocalFile(keptFile));
+    ran.clear();
+    const int suggestion = board->items().value(0, -1);
+    window.copyPicture(suggestion);
+    check("a suggestion's original is fetched first", ran.value(0) == QStringList({QStringLiteral("original"),
+              QString::number(window.store().pins().at(suggestion).id)}), ran.value(0).join(QLatin1Char(' ')));
 
+    QFile::remove(Library::settingsPath());
+}
+
+void testPages()
+{
+    begin("Pages");
+    QFile::remove(Library::settingsPath());
+    QTemporaryDir dir;
+    const QString path = boardDatabase(dir, 120);
+    MainWindow window(path);
+    window.pythonHook = [](const QList<QStringList> &) {};
+    window.resize(1000, 800);
+    window.show();
+    QCoreApplication::processEvents();
+    QPushButton *find = nullptr;
+    for (QPushButton *button : window.findChildren<QPushButton *>()) {
+        if (button->text() == QLatin1String("Find more"))
+            find = button;
+    }
+    check("120 suggestions make three pages", window.allItems().size() == 120 && window.pageCount() == 3,
+          QString::number(window.allItems().size()));
+    check("the board shows one page", window.board()->items().size() == MainWindow::kPageSize && window.page() == 0);
+    check("“Find more” waits for the last page", find && !find->isVisibleTo(&window));
+    window.nextPage();
+    window.nextPage();
+    check("the last page holds the rest", window.page() == 2 && window.board()->items().size() == 20);
+    check("and offers more from the sites", find && find->isVisibleTo(&window));
+    window.nextPage();
+    check("there is no page after it", window.page() == 2);
+    window.previousPage();
+    check("back a page", window.page() == 1 && window.board()->items().first() == window.allItems().at(MainWindow::kPageSize));
+    window.showLibrary();
+    check("another view starts on its first page", window.page() == 0 && window.pageCount() == 1
+              && window.board()->items().size() == 1);
+    window.goBack();
+    check("and back returns to the feed, on the page it was on", window.mode() == MainWindow::Mode::Feed && window.page() == 1);
+}
+
+void testSites()
+{
+    begin("Sites");
+    QFile::remove(Library::settingsPath());
+    QFile::remove(Library::customSitesPath());
+    QDir().mkpath(QFileInfo(Library::blairqtCustomSites()).absolutePath());
+    {
+        QFile file(Library::blairqtCustomSites());
+        check("B.LAIR_QT's sites written", file.open(QIODevice::WriteOnly));
+        file.write(R"([{"name": "Mine", "flavor": "python", "baseUrl": "https://m", "scriptPath": "/p.py"},
+                       {"name": "Odd", "flavor": "gelbooru-html", "baseUrl": "https://o"}])");
+    }
+    QHash<QString, Library::Site> byName;
+    for (const Library::Site &site : Library::sites())
+        byName.insert(site.name, site);
+    check("B.LAIR_QT's built-in sites", byName.contains(QStringLiteral("Danbooru"))
+              && byName.value(QStringLiteral("Safebooru")).flavor == QLatin1String("gelbooru")
+              && byName.value(QStringLiteral("Danbooru")).origin == QLatin1String("built-in"));
+    check("and the ones added in B.LAIR_QT, plugins too", byName.value(QStringLiteral("Mine")).origin == QLatin1String("B.LAIR_QT")
+              && byName.value(QStringLiteral("Mine")).supported());
+    check("an engine HOARD does not speak is shown as such", byName.contains(QStringLiteral("Odd"))
+              && !byName.value(QStringLiteral("Odd")).supported());
+    check("Danbooru until chosen", Library::suggestFrom() == QStringList{QStringLiteral("Danbooru")});
+
+    check("a site of HOARD's own", Library::addSite({QStringLiteral("Own"), QStringLiteral("moebooru"),
+                                                     QStringLiteral("https://own"), {}, {}}));
+    bool own = false;
+    for (const Library::Site &site : Library::sites())
+        own = own || (site.name == QLatin1String("Own") && site.origin == QLatin1String("HOARD"));
+    check("is listed", own);
+    Library::setSuggestFrom({QStringLiteral("Danbooru"), QStringLiteral("Own")});
+    check("fetching asks the chosen sites", Library::fetchCommand() == QStringList({QStringLiteral("fetch"),
+              QStringLiteral("--source"), QStringLiteral("Danbooru"), QStringLiteral("--source"), QStringLiteral("Own")}));
+    Library::removeSite(QStringLiteral("Own"));
+    check("a removed site leaves the list and the choice", Library::suggestFrom() == QStringList{QStringLiteral("Danbooru")});
+    Library::setSuggestFrom({});
+    check("no site at all is a choice too", Library::fetchCommand() == QStringList{QStringLiteral("fetch")});
+
+    QFile::remove(Library::blairqtCustomSites());
+    QFile::remove(Library::customSitesPath());
+    QFile::remove(Library::settingsPath());
+}
+
+void testThemes()
+{
+    begin("Themes");
+    QFile::remove(Library::settingsPath());
+    Library::applyTheme();
+    const QColor system = QApplication::palette().color(QPalette::Window);
+    check("B.LAIR_QT's themes are there", Library::themeNames().contains(QStringLiteral("Nord"))
+              && Library::themeNames().size() >= 10);
+    Library::setTheme(QStringLiteral("Nord"));
+    check("a theme colours the window", QApplication::palette().color(QPalette::Window) == QColor(QStringLiteral("#2E3440")));
+    QDir().mkpath(QFileInfo(Library::blairqtTheme()).absolutePath());
+    {
+        QFile file(Library::blairqtTheme());
+        check("B.LAIR_QT's theme written", file.open(QIODevice::WriteOnly));
+        file.write(R"({"colors": {"window": "#123456", "base": "#654321"}})");
+    }
+    Library::setTheme(QStringLiteral("blairqt"));
+    check("“as B.LAIR_QT” takes its colours", QApplication::palette().color(QPalette::Window) == QColor(QStringLiteral("#123456"))
+              && QApplication::palette().color(QPalette::Base) == QColor(QStringLiteral("#654321")));
+    Library::setTheme({});
+    check("and the system's come back", QApplication::palette().color(QPalette::Window) == system);
+    QFile::remove(Library::blairqtTheme());
     QFile::remove(Library::settingsPath());
 }
 
 void testTranslations()
 {
     begin("Languages");
+    const QList<QPair<const char *, QString>> about{{"pl", QStringLiteral("O programie HOARD")},
+                                                    {"de", QStringLiteral("Über HOARD")},
+                                                    {"da", QStringLiteral("Om HOARD")},
+                                                    {"ru", QStringLiteral("О программе HOARD")}};
+    for (const auto &[code, text] : about) {
+        QTranslator translator;
+        const bool loaded = translator.load(QStringLiteral(":/i18n/hoard_%1.qm").arg(QLatin1String(code)));
+        check(qPrintable(QStringLiteral("%1 is built in and translates").arg(QLatin1String(code))),
+              loaded && translator.translate("MainWindow", "About HOARD") == text,
+              translator.translate("MainWindow", "About HOARD"));
+    }
     QTranslator polish;
-    const bool loaded = polish.load(QLocale(QLocale::Polish), QStringLiteral("hoard"), QStringLiteral("_"), QStringLiteral(":/i18n"));
-    check("Polish is built in", loaded);
-    check("and translates", polish.translate("MainWindow", "About HOARD") == QLatin1String("O programie HOARD"));
+    check("Polish loads", polish.load(QStringLiteral(":/i18n/hoard_pl.qm")));
     check("with Polish plurals", polish.translate("MainWindow", "%n picture(s)", nullptr, 5) == QStringLiteral("%n obrazów"),
           polish.translate("MainWindow", "%n picture(s)", nullptr, 5));
+    QTranslator russian;
+    check("Russian loads", russian.load(QStringLiteral(":/i18n/hoard_ru.qm")));
+    check("and Russian ones", russian.translate("MainWindow", "%n picture(s)", nullptr, 21) == QStringLiteral("%n изображение"),
+          russian.translate("MainWindow", "%n picture(s)", nullptr, 21));
     QTranslator english;
     check("English gets its plurals", english.load(QStringLiteral(":/i18n/hoard_en.qm"))
               && english.translate("MainWindow", "%n picture(s)", nullptr, 1) == QLatin1String("%n picture"));
-    Library::setLanguage(QStringLiteral("pl"));
-    check("the choice is kept", Library::language() == QLatin1String("pl"));
+
+    Library::setLanguage(QStringLiteral("de"));
+    check("a chosen language is used", Library::language() == QLatin1String("de") && Library::effectiveLanguage() == QLatin1String("de"));
+    QDir().mkpath(QFileInfo(Library::blairqtSettings()).absolutePath());
+    {
+        QSettings blairqt(Library::blairqtSettings(), QSettings::IniFormat);
+        blairqt.setValue(QStringLiteral("language"), QStringLiteral("da"));
+    }
+    Library::setLanguage(QStringLiteral("blairqt"));
+    check("“as B.LAIR_QT” follows its setting", Library::effectiveLanguage() == QLatin1String("da"));
     Library::setLanguage({});
-    check("and can follow the system again", Library::language().isEmpty());
+    bool known = false;
+    for (const auto &[code, name] : Library::languages())
+        known = known || code == Library::effectiveLanguage();
+    check("the system's language, or English", known, Library::effectiveLanguage());
+    QFile::remove(Library::blairqtSettings());
+    QFile::remove(Library::settingsPath());
 }
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -690,6 +889,9 @@ int main(int argc, char **argv)
     testWindow();
     testLibrarySource();
     testCards();
+    testPages();
+    testSites();
+    testThemes();
     testTranslations();
     std::cout << (failures ? "\nFAILED checks: " : "\nall checks passed: ") << failures << "\n";
     return failures == 0 ? 0 : 1;

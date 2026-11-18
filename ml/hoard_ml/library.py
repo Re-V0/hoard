@@ -14,6 +14,7 @@ would.
 """
 
 import configparser
+import os
 import sqlite3
 from pathlib import Path
 
@@ -27,22 +28,40 @@ def is_image(path: str | Path) -> bool:
     return Path(path).suffix.lower() in IMAGE_EXTENSIONS
 
 
-def import_blairqt(db, library: Path | None = None) -> tuple[int, int]:
-    """Adds every downloaded image of B.LAIR_QT's library that still exists.
-    Videos are left out: there is no frame to embed without a decoder.
-    Returns (added, skipped)."""
+def under(path: str | Path, folders) -> bool:
+    """Whether a file lies in one of the folders (or their subfolders)."""
+    text = os.path.abspath(str(path))
+    for folder in folders:
+        root = os.path.abspath(str(folder))
+        if text == root or text.startswith(root.rstrip(os.sep) + os.sep):
+            return True
+    return False
+
+
+def import_blairqt(db, library: Path | None = None, exclude=()) -> tuple[int, int]:
+    """Adds every downloaded image of B.LAIR_QT's library that still exists
+    and is not in an excluded folder. Videos are left out: there is no
+    frame to embed without a decoder. Returns (added, skipped)."""
+    added, skipped, _ = import_blairqt_seen(db, library, exclude)
+    return added, skipped
+
+
+def import_blairqt_seen(db, library: Path | None = None, exclude=()) -> tuple[int, int, set[str]]:
+    """import_blairqt(), and the files of B.LAIR_QT's library it took."""
     library = Path(library) if library else paths.blairqt_library()
     source = sqlite3.connect(f"file:{library}?mode=ro", uri=True)
     added = skipped = 0
+    seen = set()
     try:
         rows = source.execute(
             "SELECT source, post_id, file_path, post_page_url, tags, rating FROM posts ORDER BY id").fetchall()
     finally:
         source.close()
     for site, post_id, file_path, post_url, tags, rating in rows:
-        if not is_image(file_path) or not Path(file_path).exists():
+        if not is_image(file_path) or not Path(file_path).exists() or under(file_path, exclude):
             skipped += 1
             continue
+        seen.add(file_path)
         if pindb.add_image(db, kind="library", source=site, post_id=post_id, local_path=file_path,
                            post_url=post_url, tags=tags or "", rating=rating or ""):
             added += 1
@@ -50,7 +69,7 @@ def import_blairqt(db, library: Path | None = None) -> tuple[int, int]:
             # Downloaded in B.LAIR_QT while it was a candidate here.
             added += 1
     db.commit()
-    return added, skipped
+    return added, skipped, seen
 
 
 def promote(db, site: str, post_id: str, file_path: str) -> bool:
@@ -66,18 +85,37 @@ def promote(db, site: str, post_id: str, file_path: str) -> bool:
 def prune_missing(db) -> int:
     """Forgets library pictures whose files are gone - deleted in B.LAIR_QT
     or in the folder. Their vectors and verdicts go with them."""
-    gone = [row[0] for row in db.execute("SELECT id, local_path FROM images WHERE kind = 'library'")
-            if not row[1] or not Path(row[1]).exists()]
+    return reconcile(db, None, (), ())
+
+
+def reconcile(db, covered: set[str] | None, roots, exclude) -> int:
+    """Forgets library pictures that are no longer the user's library: files
+    that are gone, files in an excluded folder, and - when `covered` is
+    given - files that neither came from B.LAIR_QT's library (`covered`)
+    nor lie in one of `roots` (the library's folders, the folder pictures
+    are saved to). The files themselves are never touched."""
+    gone = []
+    for image_id, local_path in db.execute("SELECT id, local_path FROM images WHERE kind = 'library'"):
+        if not local_path or not Path(local_path).exists() or under(local_path, exclude):
+            gone.append(image_id)
+        elif covered is not None and local_path not in covered and not under(local_path, roots):
+            gone.append(image_id)
     db.executemany("DELETE FROM images WHERE id = ?", [(i,) for i in gone])
     db.commit()
     return len(gone)
 
 
-def import_folder(db, folder: Path) -> int:
-    """Adds the images of a folder and its subfolders, without tags."""
+def import_folder(db, folder: Path, exclude=()) -> int:
+    """Adds the images of a folder and its subfolders, without tags; hidden
+    files and folders, and excluded folders, are left out."""
     added = 0
-    for path in sorted(Path(folder).rglob("*")):
-        if path.is_file() and is_image(path) and not path.name.startswith("."):
+    folder = Path(folder)
+    for root, dirs, files in os.walk(folder):
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not under(os.path.join(root, d), exclude))
+        for name in sorted(files):
+            path = Path(root) / name
+            if name.startswith(".") or not is_image(path):
+                continue
             if pindb.add_image(db, kind="library", source="folder", local_path=str(path.resolve())):
                 added += 1
     db.commit()

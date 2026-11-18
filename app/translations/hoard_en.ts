@@ -1,35 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="en">
-    <context>
-        <name>MainWindow</name>
-        <message numerus="yes">
-            <source>%n suggestion(s); taste model, interests: %1</source>
-            <translation>
-                <numerusform>%n suggestion; taste model, interests: %1</numerusform>
-                <numerusform>%n suggestions; taste model, interests: %1</numerusform>
-            </translation>
-        </message>
-        <message numerus="yes">
-            <source>%n suggestion(s); the taste model is not trained yet</source>
-            <translation>
-                <numerusform>%n suggestion; the taste model is not trained yet</numerusform>
-                <numerusform>%n suggestions; the taste model is not trained yet</numerusform>
-            </translation>
-        </message>
-        <message numerus="yes">
-            <source>%n picture(s)</source>
-            <translation>
-                <numerusform>%n picture</numerusform>
-                <numerusform>%n pictures</numerusform>
-            </translation>
-        </message>
-        <message numerus="yes">
-            <source>%n liked</source>
-            <translation>
-                <numerusform>%n liked</numerusform>
-                <numerusform>%n liked</numerusform>
-            </translation>
-        </message>
-    </context>
+<context>
+    <name>MainWindow</name>
+    <message numerus="yes">
+        <source>%n suggestion(s); taste model, interests: %1</source>
+        <translation>
+            <numerusform>%n suggestion; taste model, interests: %1</numerusform>
+            <numerusform>%n suggestions; taste model, interests: %1</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n suggestion(s); the taste model is not trained yet</source>
+        <translation>
+            <numerusform>%n suggestion; the taste model is not trained yet</numerusform>
+            <numerusform>%n suggestions; the taste model is not trained yet</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n picture(s)</source>
+        <translation>
+            <numerusform>%n picture</numerusform>
+            <numerusform>%n pictures</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n liked</source>
+        <translation>
+            <numerusform>%n liked</numerusform>
+            <numerusform>%n liked</numerusform>
+        </translation>
+    </message>
+</context>
 </TS>

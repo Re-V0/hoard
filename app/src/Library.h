@@ -9,54 +9,97 @@
 
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
-// Where HOARD's pictures come from and where its other files live. By
-// default the library is B.LAIR_QT's; without B.LAIR_QT the user points to
-// a folder, and that choice is kept in HOARD's settings.
+// Where HOARD's pictures come from, where saved ones go, which sites it
+// suggests from, its theme and its language - and where its files live.
+// Everything the user chooses is kept in ~/.config/hoard/hoard.conf.
 namespace Library {
 
 inline constexpr char kAppId[] = "io.gitlab.re_v0.Hoard";
 
-// B.LAIR_QT's library database, where B.LAIR_QT keeps it. Only read.
+// B.LAIR_QT's files. Its settings, theme and sites are only read.
 QString blairqtDatabase();
-// HOARD's own settings: ~/.config/hoard/hoard.conf.
+QString blairqtSettings();
+QString blairqtTheme();
+QString blairqtCustomSites();
+// HOARD's own settings and sites.
 QString settingsPath();
-// The CLIP weights the Python half downloads.
+QString customSitesPath();
+// The CLIP weights and pictures the Python half downloads.
 QString cacheDirectory();
 QString modelFile();
 // The Python package: next to an installed binary, else the source tree.
 QString mlDirectory();
 
-struct Source {
-    enum class Kind { Missing, Blairqt, Folder };
-    Kind kind = Kind::Missing;
-    QString path;
+// The library: B.LAIR_QT's (when it is there and not turned off), any
+// folders, minus folders left out. Pictures that leave the library are only
+// forgotten by HOARD; no file is ever deleted.
+struct Setup {
+    bool useBlairqt = true;
+    QStringList folders;
+    QStringList excluded;
 
-    // The arguments of `python3 -m hoard_ml` that import it.
+    bool hasBlairqt() const; // used, and there
+    bool isEmpty() const { return !hasBlairqt() && folders.isEmpty(); }
+    // The arguments of `python3 -m hoard_ml import-library`.
     QStringList importCommand() const;
     QString describe() const;
 };
 
-// The folder the user chose; else B.LAIR_QT's library, if it is there.
-Source source();
-// An empty folder goes back to B.LAIR_QT's library.
-void setFolder(const QString &folder);
+Setup setup();
+void setSetup(const Setup &setup);
+// Leaves a folder out of the library from now on.
+void excludeFolder(const QString &folder);
 
 // Where "Save to the library" puts originals: the folder the user chose for
 // it; else B.LAIR_QT's download folder, while B.LAIR_QT is there; else the
-// library folder; else ~/Pictures/HOARD. Saved pictures go into B.LAIR_QT's
-// library whichever folder they are in.
+// first library folder; else ~/Pictures/HOARD. Saved pictures go into
+// B.LAIR_QT's library whichever folder they are in.
 QString saveFolder();
 void setSaveFolder(const QString &folder);
 bool hasOwnSaveFolder();
-// B.LAIR_QT's download folder, from its settings (only read).
+// B.LAIR_QT's download folder, from its settings.
 QString blairqtDownloadFolder();
-QString blairqtSettings();
 // The arguments of `python3 -m hoard_ml save` for a picture.
 QStringList saveCommand(qint64 imageId);
 
-// The language of the interface: "" follows the system, else "en" or "pl".
+// The sites, as B.LAIR_QT lists them: built in, added in B.LAIR_QT, added
+// in HOARD. A later list wins on a name.
+struct Site {
+    QString name;
+    QString flavor;
+    QString baseUrl;
+    QString scriptPath;
+    QString origin; // "built-in", "B.LAIR_QT" or "HOARD"
+    bool supported() const;
+};
+QVector<Site> sites();
+// The engines HOARD can search, for adding a site.
+QStringList flavors();
+// HOARD's own sites; false when the file cannot be written.
+bool addSite(const Site &site);
+bool removeSite(const QString &name);
+// The sites suggestions come from (by name); Danbooru until chosen.
+QStringList suggestFrom();
+void setSuggestFrom(const QStringList &names);
+// The arguments of `python3 -m hoard_ml fetch`.
+QStringList fetchCommand();
+
+// The look: "" the system's, "blairqt" whatever B.LAIR_QT uses, or the name
+// of one of B.LAIR_QT's themes.
+QString theme();
+void setTheme(const QString &name);
+QStringList themeNames();
+void applyTheme();
+
+// The language of the interface: "" follows the system, "blairqt" follows
+// B.LAIR_QT, else a code ("en", "pl", "de", "da", "ru").
 QString language();
 void setLanguage(const QString &code);
+// The code actually used: B.LAIR_QT's or the system's resolved.
+QString effectiveLanguage();
+// The languages HOARD speaks, as {code, its own name for itself}.
+QVector<QPair<QString, QString>> languages();
 
 } // namespace Library

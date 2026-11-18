@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(hoard VERSION 0.1.0 LANGUAGES CXX)
+project(hoard VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,6 +24,8 @@ add_library(hoard_core OBJECT
     app/src/MainWindow.cpp
     app/src/Library.h
     app/src/Library.cpp
+    app/src/Dialogs.h
+    app/src/Dialogs.cpp
     app/resources.qrc
 )
 target_include_directories(hoard_core PUBLIC app/src)
@@ -31,7 +33,8 @@ target_include_directories(hoard_core PUBLIC app/src)
 # lrelease and built in under :/i18n. `cmake --build build -t update_translations`
 # refreshes the .ts files from the code.
 qt_add_translations(hoard_core
-    TS_FILES app/translations/hoard_pl.ts
+    TS_FILES app/translations/hoard_pl.ts app/translations/hoard_de.ts app/translations/hoard_da.ts
+             app/translations/hoard_ru.ts
     PLURALS_TS_FILE app/translations/hoard_en.ts
     RESOURCE_PREFIX /i18n
     LUPDATE_OPTIONS -no-obsolete)
@@ -57,7 +60,7 @@ install(FILES data/icons/hicolor/symbolic/apps/${HOARD_APP_ID}-symbolic.svg
         DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/symbolic/apps)
 install(DIRECTORY ml/hoard_ml DESTINATION ${CMAKE_INSTALL_DATADIR}/hoard/ml
         PATTERN "__pycache__" EXCLUDE)
-install(FILES schema.sql DESTINATION ${CMAKE_INSTALL_DATADIR}/hoard)
+install(FILES schema.sql sources.json DESTINATION ${CMAKE_INSTALL_DATADIR}/hoard)
 install(FILES LICENSE NOTICE.md DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/hoard)
 install(DIRECTORY LICENSES DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/hoard)
 

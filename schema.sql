@@ -13,7 +13,7 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS images (
     id          INTEGER PRIMARY KEY,
     kind        TEXT NOT NULL CHECK (kind IN ('library', 'candidate')),
-    source      TEXT NOT NULL,          -- "Danbooru", "folder", ...
+    source      TEXT NOT NULL,          -- a site's name ("Danbooru", "Safebooru"), or "folder"
     post_id     TEXT,                   -- the site's id, when there is one
     local_path  TEXT,                   -- the file itself (library)
     thumb_path  TEXT,                   -- a cached preview (candidates)
@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS images (
     tags        TEXT NOT NULL DEFAULT '',     -- space-separated
     rating      TEXT NOT NULL DEFAULT '',
     added_at    TEXT NOT NULL,
+    file_url    TEXT,                   -- the original, for saving and copying
+    meta        TEXT NOT NULL DEFAULT '{}',   -- JSON: score, source_url, ext, size of the original
     UNIQUE (source, post_id),
     UNIQUE (local_path)
 );
@@ -64,4 +66,5 @@ CREATE TABLE IF NOT EXISTS clusters (
     PRIMARY KEY (model, idx)
 );
 
-PRAGMA user_version = 1;
+-- 2: images.file_url and images.meta (db.py adds them to older files).
+PRAGMA user_version = 2;

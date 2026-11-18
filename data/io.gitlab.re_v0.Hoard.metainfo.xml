@@ -14,7 +14,8 @@
       HOARD – Heuristic Offline Affinity &amp; Recommendation Deck – is a
       companion of B.LAIR_QT. It reads the pictures you keep in B.LAIR_QT's
       library, or in any folder you point it to, learns what they have in
-      common and fills a board with similar pictures from Danbooru.
+      common and fills a board with similar pictures from Danbooru and the
+      other booru sites B.LAIR_QT knows, its plugins included.
     </p>
     <p>
       Everything runs on your computer. The similarity of pictures comes from
@@ -32,6 +33,14 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.2.0" date="2026-11-19">
+      <description>
+        <p>Suggestions from any site B.LAIR_QT knows, its Python plugins
+        included; a library of B.LAIR_QT's and any folders, with folders
+        left out; pages; copying in full size; saved pictures stay in
+        place; B.LAIR_QT's themes; German, Danish and Russian.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-11-18">
       <description>
         <p>First prototype.</p>
