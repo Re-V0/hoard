@@ -123,6 +123,7 @@ private:
         int pin = -1; // for Similar
         int page = 0;
         QString query; // for Search: the description; for Tag: the tag
+        quint32 seed = 0; // for Similar: its draw, kept for going back
     };
 
     void display(const View &view, bool remember);
@@ -172,6 +173,9 @@ private:
     QString m_output;
     // Whether what ran since the queue was last empty changes the view.
     bool m_refreshAfter = false;
+    // The feed's draw (its exploration): new at every Refresh, the same in
+    // between, so that saving or liking does not shuffle the board.
+    quint32 m_feedSeed;
     // A language chosen while Python worked: changed when it is done.
     bool m_languagePending = false;
     // The last "not for me": the picture's id and what it was before.

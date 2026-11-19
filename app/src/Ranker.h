@@ -25,7 +25,9 @@ namespace Ranker {
 float dot(const float *a, const float *b, int dim);
 
 // The k rows most similar to `row`, most similar first, `row` left out.
-QVector<int> similar(const Matrix &vectors, int row, int k);
+// Rows exactly as similar (pictures with the very same tags) come in an
+// order drawn from `seed`, not always the same one.
+QVector<int> similar(const Matrix &vectors, int row, int k, quint32 seed = 0);
 // The k rows closest to a vector of the same space (a description's).
 QVector<int> nearest(const Matrix &vectors, const std::vector<float> &query, int k);
 
@@ -79,6 +81,28 @@ QSet<QString> blairqtBlacklist(const QString &source, const QString &settingsPat
 Blacklist loadBlacklist(const QStringList &extra = {}, const QString &settingsPath = {});
 
 bool isBlacklisted(const Pin &pin, const Blacklist &blacklist);
+
+// Tags about the file or the post, not about what is in the picture
+// (highres, commentary...), as tagnet.py's META.
+bool isMetaTag(const QString &tag);
+// A picture's tags: its own, or the guessed ones of a picture without any.
+QStringList tagsOf(const Pin &pin);
+// Tags on at least `share` of the pictures (and on 3): what most pictures
+// of a kind have ("1girl", "long_hair"), meta tags left out.
+QSet<QString> genericTags(const QVector<Pin> &pins, double share = 0.05);
+
+// Exploration for "more like this": pictures not shown yet that share at
+// least `overlap` of the clicked picture's generic tags - the same broad
+// kind of picture, so a pick never misses completely - drawn at random,
+// the more shared the likelier. Hidden and blacklisted ones are left out.
+// A quarter: on real data half left some 40 pictures of 760 to draw from,
+// one shared tag nearly all of them; a quarter leaves about 300.
+QVector<int> explore(const QVector<Pin> &pins, int clicked, const QVector<int> &shown,
+                     const QSet<QString> &generic, const Blacklist &blacklist, int count, quint32 seed,
+                     double overlap = 0.25);
+// `picks` put into every `every`-th place of `order` (5: places 5, 10, ...);
+// what is left of them goes at the end.
+QVector<int> interleave(const QVector<int> &order, const QVector<int> &picks, int every);
 
 // The tags closest to a picture's tags in the tag network - its own left
 // out - closest first. A rare tag weighs more than a common one, as in

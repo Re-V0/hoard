@@ -1037,6 +1037,97 @@ void testTags()
     check("and offers to look for it on the sites", look && look->isVisibleTo(&window));
 }
 
+
+void testNoise()
+{
+    begin("Noise: the feed's draw, ties, and the broader picks of \"more like this\"");
+    Matrix same;
+    same.dim = 2;
+    const float row[2] = {1.0f, 0.0f};
+    for (int i = 0; i < 12; ++i)
+        same.append(row);
+    const QVector<int> a = Ranker::similar(same, 0, 11, 1), b = Ranker::similar(same, 0, 11, 2);
+    check("equally similar pictures come in an order drawn from the seed", a != b && a.size() == 11);
+    check("the same seed, the same order", Ranker::similar(same, 0, 11, 1) == a);
+
+    QVector<Pin> pins;
+    auto add = [&pins](const QString &tags, int verdict = 0) {
+        Pin pin;
+        pin.id = pins.size() + 1;
+        pin.kind = QStringLiteral("candidate");
+        pin.tags = tags;
+        pin.verdict = verdict;
+        pins.append(pin);
+        return int(pins.size() - 1);
+    };
+    const int clicked = add(QStringLiteral("1girl long_hair hat tricorne highres"));
+    for (int i = 0; i < 6; ++i)
+        add(QStringLiteral("1girl long_hair hat smile highres"));      // all three generic tags
+    for (int i = 0; i < 6; ++i)
+        add(QStringLiteral("1girl long_hair cat highres"));            // two of three
+    for (int i = 0; i < 6; ++i)
+        add(QStringLiteral("1boy short_hair highres"));                // none
+    for (int i = 0; i < 6; ++i)
+        add(QStringLiteral("1girl beach"));                            // one of three: a third
+    const int hidden = add(QStringLiteral("1girl long_hair hat"), -1);
+    const int blocked = add(QStringLiteral("1girl long_hair hat gore"));
+    const QSet<QString> generic = Ranker::genericTags(pins, 0.25);
+    check("generic tags: on a quarter of the pictures, meta tags left out",
+          generic.contains(QStringLiteral("1girl")) && generic.contains(QStringLiteral("hat"))
+              && !generic.contains(QStringLiteral("tricorne")) && !generic.contains(QStringLiteral("highres")),
+          QStringList(generic.cbegin(), generic.cend()).join(QLatin1Char(' ')));
+
+    const QVector<int> shown{1, 2};
+    const QVector<int> picks = Ranker::explore(pins, clicked, shown, generic, QSet<QString>{QStringLiteral("gore")}, 50, 7);
+    bool fits = !picks.isEmpty();
+    for (const int pick : picks) {
+        const QString tags = pins.at(pick).tags;
+        fits = fits && tags.contains(QLatin1String("1girl")) && !tags.contains(QLatin1String("1boy"));
+    }
+    check("broader picks share at least a quarter of its generic tags", fits, QString::number(picks.size()));
+    bool third = false;
+    for (const int pick : picks)
+        third = third || pins.at(pick).tags == QLatin1String("1girl beach");
+    check("one of three shared is enough to be drawn", third);
+    check("a stricter overlap can be asked for", Ranker::explore(pins, clicked, shown, generic, {}, 50, 7, 0.5).size()
+              < picks.size());
+    check("and leave out what is shown, hidden or blacklisted", !picks.contains(1) && !picks.contains(2)
+              && !picks.contains(hidden) && !picks.contains(blocked) && !picks.contains(clicked));
+    check("a draw is repeatable", Ranker::explore(pins, clicked, shown, generic, {}, 3, 7)
+              == Ranker::explore(pins, clicked, shown, generic, {}, 3, 7));
+    int fullOverlap = 0, thirdOverlap = 0;
+    for (quint32 seed = 1; seed <= 300; ++seed) {
+        const QString tags = pins.at(Ranker::explore(pins, clicked, {}, generic, {}, 1, seed).value(0)).tags;
+        fullOverlap += tags.contains(QLatin1String("hat")) ? 1 : 0;
+        thirdOverlap += tags == QLatin1String("1girl beach") ? 1 : 0;
+    }
+    // Weights 1, 2/3 and 1/3 for the three groups: about 150, 100 and 50.
+    check("the more generic tags shared, the likelier", fullOverlap > 2 * thirdOverlap && thirdOverlap > 0,
+          QStringLiteral("%1 against %2").arg(fullOverlap).arg(thirdOverlap));
+    check("a picture without generic tags gets no broader picks",
+          Ranker::explore(pins, add(QStringLiteral("rare_thing")), {}, generic, {}, 3, 1).isEmpty());
+
+    check("picks take every fifth place", Ranker::interleave({1, 2, 3, 4, 5, 6, 7, 8}, {90, 91, 92}, 5)
+              == QVector<int>({1, 2, 3, 4, 90, 5, 6, 7, 8, 91, 92}));
+
+    // The window: Refresh is a new draw; a reload is not.
+    QTemporaryDir dir;
+    const QString path = boardDatabase(dir, 120);
+    MainWindow window(path);
+    window.pythonHook = [](const QList<QStringList> &) {};
+    QCoreApplication::processEvents();
+    window.showFeed();
+    const QVector<int> first = window.allItems();
+    window.reload();
+    check("saving or liking (a reload) keeps the feed's order", window.allItems() == first);
+    bool changed = false;
+    for (int i = 0; i < 5 && !changed; ++i) {
+        window.refresh();
+        changed = window.allItems() != first;
+    }
+    check("Refresh gives a new order", changed);
+}
+
 void testTranslations()
 {
     begin("Languages");
@@ -1129,6 +1220,7 @@ int main(int argc, char **argv)
     testThemes();
     testBlacklistAndSearch();
     testTags();
+    testNoise();
     testTranslations();
     std::cout << (failures ? "\nFAILED checks: " : "\nall checks passed: ") << failures << "\n";
     return failures == 0 ? 0 : 1;
