@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <!-- Copyright (c) 2026 re-v0, MPL-2.0. HOARD: a content cat, smoking. -->
-  <rect width="128" height="128" rx="24" fill="#000000"/>
+  <rect width="128" height="128" fill="#000000"/>
   <g transform="translate(64 66) scale(0.86) translate(-64 -66)">
   <g stroke="#241f31" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round">
     <!-- ears, behind the head -->
