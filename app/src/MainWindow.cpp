@@ -18,6 +18,7 @@
 #include <QDesktopServices>
 #include <QDir>
 #include <QDockWidget>
+#include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -128,6 +129,8 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
     m_searchBox->setMinimumWidth(260);
     m_searchBox->setMaximumWidth(420);
     toolbar->addWidget(m_searchBox);
+    // Clicking into the box starts reading descriptions already.
+    m_searchBox->installEventFilter(this);
     connect(m_searchBox, &QLineEdit::returnPressed, this, [this]() { searchByDescription(m_searchBox->text()); });
     auto *focusSearch = new QAction(this);
     focusSearch->setShortcut(QKeySequence::Find);
@@ -155,8 +158,6 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
     m_previousButton->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageUp));
     m_nextButton->setText(tr("Next ›"));
     m_nextButton->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageDown));
-    m_moreButton->setText(tr("Find more"));
-    m_moreButton->setToolTip(tr("The end of the suggestions: look for new ones on the chosen sites"));
     pagerLayout->addStretch(1);
     pagerLayout->addWidget(m_previousButton);
     pagerLayout->addWidget(m_pageLabel);
@@ -166,6 +167,13 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
     connect(m_previousButton, &QPushButton::clicked, this, &MainWindow::previousPage);
     connect(m_nextButton, &QPushButton::clicked, this, &MainWindow::nextPage);
     connect(m_moreButton, &QPushButton::clicked, this, [this]() {
+        if (m_view.mode == Mode::Search) {
+            // The tags closest to the description, searched on the sites.
+            if (!QFileInfo(Library::vocabFile()).isFile())
+                return;
+            runPython({Library::describedFetchCommand(m_view.query), {QStringLiteral("embed")}});
+            return;
+        }
         const QList<QStringList> commands = plan(true);
         if (!commands.isEmpty())
             runPython(commands);
@@ -407,12 +415,13 @@ void MainWindow::chooseLanguage(const QString &code)
     Library::setLanguage(code);
     if (Library::effectiveLanguage() == before)
         return;
-    const auto answer = QMessageBox::question(this, tr("Language"),
-        tr("The language changes when HOARD starts again. Restart it now?"));
-    if (answer == QMessageBox::Yes) {
-        QProcess::startDetached(QCoreApplication::applicationFilePath(), QCoreApplication::arguments().mid(1));
-        QCoreApplication::quit();
+    // A new window would end what Python is doing for this one.
+    if (m_python || !m_queue.isEmpty()) {
+        m_languagePending = true;
+        statusBar()->showMessage(tr("The language changes when the current task is done."));
+        return;
     }
+    QTimer::singleShot(0, this, &MainWindow::languageChanged);
 }
 
 void MainWindow::showAbout()
@@ -532,16 +541,27 @@ void MainWindow::showPage(int page)
     m_previousButton->setVisible(count > 1);
     m_nextButton->setVisible(count > 1);
     m_pageLabel->setVisible(count > 1);
-    // At the end of the suggestions: more, from the sites.
-    m_moreButton->setVisible(m_view.mode == Mode::Feed && last);
+    // At the end of the suggestions, or of what fits a description: more,
+    // from the sites.
+    m_moreButton->setText(m_view.mode == Mode::Search ? tr("Look on the sites") : tr("Find more"));
+    m_moreButton->setToolTip(m_view.mode == Mode::Search
+        ? tr("Searches the chosen sites for the tags closest to the description and adds what fits")
+        : tr("The end of the suggestions: look for new ones on the chosen sites"));
+    m_moreButton->setVisible((m_view.mode == Mode::Feed || m_view.mode == Mode::Search) && last);
     m_pager->setVisible(count > 1 || m_moreButton->isVisibleTo(m_pager));
 
     const int total = int(m_allItems.size());
     switch (m_view.mode) {
     case Mode::Feed:
-        statusBar()->showMessage(m_store.taste().isValid()
-            ? tr("%n suggestion(s); taste model, interests: %1", nullptr, total).arg(m_store.interests().rows())
-            : tr("%n suggestion(s); the taste model is not trained yet", nullptr, total));
+        if (!m_store.taste().isValid())
+            statusBar()->showMessage(tr("%n suggestion(s); the taste model is not trained yet", nullptr, total));
+        else if (m_store.taste().auc >= 0)
+            statusBar()->showMessage(tr("%n suggestion(s); interests: %1; the taste model tells kept from not kept "
+                                        "%2% of the time on pictures it did not learn from", nullptr, total)
+                                         .arg(m_store.interests().rows())
+                                         .arg(qRound(m_store.taste().auc * 100)));
+        else
+            statusBar()->showMessage(tr("%n suggestion(s); taste model, interests: %1", nullptr, total).arg(m_store.interests().rows()));
         break;
     case Mode::Library:
         statusBar()->showMessage(tr("%n picture(s)", nullptr, total));
@@ -598,21 +618,7 @@ void MainWindow::searchByDescription(const QString &input)
         statusBar()->showMessage(tr("Searching needs the CLIP model - “Find new” downloads it."));
         return;
     }
-    const auto describeIt = [this, text]() {
-        statusBar()->showMessage(tr("Reading the description…"));
-        runJob({{QStringLiteral("describe"), text}, [this, text](bool ok, const QString &output) {
-                    const qsizetype at = output.lastIndexOf(QLatin1String("vector: "));
-                    if (!ok || at < 0) {
-                        statusBar()->showMessage(tr("Could not read the description - details in the ML log."), 5000);
-                        return;
-                    }
-                    std::vector<float> vector;
-                    for (const QString &number : output.mid(at + 8).section(QLatin1Char('\n'), 0, 0)
-                                                     .split(QLatin1Char(' '), Qt::SkipEmptyParts))
-                        vector.push_back(number.toFloat());
-                    showDescription(text, vector);
-                }});
-    };
+    const auto describeIt = [this, text]() { describe(text); };
     if (QFileInfo(Library::vocabFile()).isFile()) {
         describeIt();
         return;
@@ -628,6 +634,82 @@ void MainWindow::searchByDescription(const QString &input)
                 else
                     statusBar()->showMessage(tr("Could not download CLIP's vocabulary - details in the ML log."), 5000);
             }});
+}
+
+void MainWindow::describe(const QString &text)
+{
+    if (pythonHook) {
+        pythonHook({{QStringLiteral("describe"), text}});
+        return;
+    }
+    if (!m_describer && !startDescriber()) {
+        statusBar()->showMessage(tr("Could not read the description - details in the ML log."), 5000);
+        return;
+    }
+    m_describing.append(text);
+    m_describer->write(text.toUtf8() + '\n');
+    statusBar()->showMessage(tr("Reading the description…"));
+}
+
+bool MainWindow::startDescriber()
+{
+    if (pythonHook || !QFileInfo(Library::modelFile()).isFile() || !QFileInfo(Library::vocabFile()).isFile())
+        return false;
+    m_describer = new QProcess(this);
+    m_describer->setWorkingDirectory(Library::mlDirectory());
+    m_describer->setProcessEnvironment(pythonEnvironment());
+    connect(m_describer, &QProcess::readyReadStandardOutput, this, &MainWindow::readDescriber);
+    connect(m_describer, &QProcess::readyReadStandardError, this, [this]() {
+        m_log->appendPlainText(QString::fromUtf8(m_describer->readAllStandardError()).trimmed());
+    });
+    connect(m_describer, &QProcess::finished, this, [this]() {
+        if (!m_describing.isEmpty())
+            statusBar()->showMessage(tr("Could not read the description - details in the ML log."), 5000);
+        m_describing.clear();
+        m_describerOutput.clear();
+        m_describer->deleteLater();
+        m_describer = nullptr;
+    });
+    m_log->appendPlainText(QStringLiteral("$ python3 -m hoard_ml describe --serve"));
+    m_describer->start(QStringLiteral("python3"),
+                       {QStringLiteral("-m"), QStringLiteral("hoard_ml"), QStringLiteral("describe"), QStringLiteral("--serve")});
+    if (!m_describer->waitForStarted(5000)) {
+        m_log->appendPlainText(tr("python3 could not be started: %1").arg(m_describer->errorString()));
+        m_describer->deleteLater();
+        m_describer = nullptr;
+        return false;
+    }
+    return true;
+}
+
+void MainWindow::readDescriber()
+{
+    m_describerOutput += m_describer->readAllStandardOutput();
+    qsizetype end;
+    while ((end = m_describerOutput.indexOf('\n')) >= 0) {
+        const QString line = QString::fromUtf8(m_describerOutput.left(end)).trimmed();
+        m_describerOutput.remove(0, end + 1);
+        if (line.startsWith(QLatin1String("vector: ")) && !m_describing.isEmpty()) {
+            std::vector<float> vector;
+            for (const QString &number : line.mid(8).split(QLatin1Char(' '), Qt::SkipEmptyParts))
+                vector.push_back(number.toFloat());
+            const QString text = m_describing.takeFirst();
+            // Only the latest of several quick searches is shown.
+            if (m_describing.isEmpty())
+                showDescription(text, vector);
+        } else if (line.startsWith(QLatin1String("error: ")) && !m_describing.isEmpty()) {
+            m_describing.removeFirst();
+            m_log->appendPlainText(line);
+            statusBar()->showMessage(tr("Could not read the description - details in the ML log."), 5000);
+        }
+    }
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_searchBox && event->type() == QEvent::FocusIn && !m_describer)
+        startDescriber();
+    return QMainWindow::eventFilter(watched, event);
 }
 
 void MainWindow::showDescription(const QString &text, const std::vector<float> &vector)
@@ -909,6 +991,16 @@ void MainWindow::runJob(const Job &job)
         runNext();
 }
 
+QProcessEnvironment MainWindow::pythonEnvironment() const
+{
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    // The Python half writes into the database this window reads.
+    env.insert(QStringLiteral("HOARD_DB"), m_databasePath);
+    env.insert(QStringLiteral("HOARD_CACHE"), Library::cacheDirectory());
+    env.insert(QStringLiteral("PYTHONUNBUFFERED"), QStringLiteral("1"));
+    return env;
+}
+
 void MainWindow::runNext()
 {
     if (m_queue.isEmpty()) {
@@ -918,6 +1010,10 @@ void MainWindow::runNext()
         else
             reload();
         m_refreshAfter = false;
+        if (m_languagePending) {
+            m_languagePending = false;
+            QTimer::singleShot(0, this, &MainWindow::languageChanged);
+        }
         return;
     }
     const Job job = m_queue.takeFirst();
@@ -927,12 +1023,7 @@ void MainWindow::runNext()
     m_python = new QProcess(this);
     m_python->setWorkingDirectory(Library::mlDirectory());
     m_python->setProcessChannelMode(QProcess::MergedChannels);
-    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
-    // The Python half writes into the database this window reads.
-    env.insert(QStringLiteral("HOARD_DB"), m_databasePath);
-    env.insert(QStringLiteral("HOARD_CACHE"), Library::cacheDirectory());
-    env.insert(QStringLiteral("PYTHONUNBUFFERED"), QStringLiteral("1"));
-    m_python->setProcessEnvironment(env);
+    m_python->setProcessEnvironment(pythonEnvironment());
     connect(m_python, &QProcess::readyRead, this, [this]() {
         const QString text = QString::fromUtf8(m_python->readAll());
         m_output += text;

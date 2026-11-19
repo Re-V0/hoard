@@ -13,6 +13,8 @@
 #include <QFileInfo>
 #include <QSqlError>
 #include <QSqlQuery>
+
+#include <array>
 #include <QStandardPaths>
 #include <QUuid>
 #include <cstring>
@@ -93,6 +95,22 @@ bool PinStore::open(const QString &path)
             return false;
         }
     }
+    // Columns added after the first schema (ml/hoard_ml/db.py adds the same).
+    const QList<std::array<QString, 3>> added{
+        {QStringLiteral("images"), QStringLiteral("file_url"), QStringLiteral("TEXT")},
+        {QStringLiteral("images"), QStringLiteral("meta"), QStringLiteral("TEXT NOT NULL DEFAULT '{}'")},
+        {QStringLiteral("taste"), QStringLiteral("auc"), QStringLiteral("REAL")}};
+    for (const auto &[table, column, type] : added) {
+        bool present = false;
+        if (q.exec(QStringLiteral("PRAGMA table_info(%1)").arg(table))) {
+            while (q.next())
+                present = present || q.value(1).toString() == column;
+        }
+        if (!present && !q.exec(QStringLiteral("ALTER TABLE %1 ADD COLUMN %2 %3").arg(table, column, type))) {
+            m_error = q.lastError().text();
+            return false;
+        }
+    }
     return reload();
 }
 
@@ -145,11 +163,12 @@ bool PinStore::reload()
         m_pins.append(pin);
     }
 
-    q.prepare(QStringLiteral("SELECT weights, bias FROM taste WHERE model = :model"));
+    q.prepare(QStringLiteral("SELECT weights, bias, auc FROM taste WHERE model = :model"));
     q.bindValue(QStringLiteral(":model"), QString::fromLatin1(kModel));
     if (q.exec() && q.next()) {
         m_taste.weights = floatsFromBlob(q.value(0).toByteArray());
         m_taste.bias = q.value(1).toFloat();
+        m_taste.auc = q.value(2).isNull() ? -1.0f : q.value(2).toFloat();
     }
 
     q.prepare(QStringLiteral("SELECT centroid FROM clusters WHERE model = :model ORDER BY size DESC, idx"));

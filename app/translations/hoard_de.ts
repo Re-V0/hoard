@@ -293,10 +293,6 @@ Wähle einen Ordner mit Bildern, die du magst: HOARD lernt daraus deinen Geschma
             <translation>Speichern nach %1 und in die Bibliothek von B.LAIR_QT</translation>
         </message>
         <message>
-            <source>The language changes when HOARD starts again. Restart it now?</source>
-            <translation>Die Sprache ändert sich beim nächsten Start von HOARD. Jetzt neu starten?</translation>
-        </message>
-        <message>
             <source>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;A board of pictures that learns your taste from your B.LAIR_QT library and finds more like them on booru sites.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</source>
             <translation>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;Eine Bildertafel, die deinen Geschmack aus deiner B.LAIR_QT-Bibliothek lernt und ähnliche Bilder auf Booru-Seiten findet.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</translation>
         </message>
@@ -391,6 +387,25 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
         <message>
             <source>Could not read the description - details in the ML log.</source>
             <translation>Die Beschreibung konnte nicht gelesen werden - Details im ML-Protokoll.</translation>
+        </message>
+        <message>
+            <source>The language changes when the current task is done.</source>
+            <translation>Die Sprache wechselt, sobald die laufende Aufgabe fertig ist.</translation>
+        </message>
+        <message>
+            <source>Look on the sites</source>
+            <translation>Auf den Seiten suchen</translation>
+        </message>
+        <message>
+            <source>Searches the chosen sites for the tags closest to the description and adds what fits</source>
+            <translation>Sucht auf den gewählten Seiten nach den Tags, die der Beschreibung am nächsten sind, und fügt Passendes hinzu</translation>
+        </message>
+        <message numerus="yes">
+            <source>%n suggestion(s); interests: %1; the taste model tells kept from not kept %2% of the time on pictures it did not learn from</source>
+            <translation>
+                <numerusform>%n Vorschlag; Interessen: %1; auf unbekannten Bildern trennt das Geschmacksmodell Behaltenes von anderem in %2% der Fälle</numerusform>
+                <numerusform>%n Vorschläge; Interessen: %1; auf unbekannten Bildern trennt das Geschmacksmodell Behaltenes von anderem in %2% der Fälle</numerusform>
+            </translation>
         </message>
         <message>
             <source>Without CLIP's vocabulary a description cannot be read.</source>
@@ -626,6 +641,10 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
             <translation>Auswählen…</translation>
         </message>
         <message>
+            <source>optional</source>
+            <translation>optional</translation>
+        </message>
+        <message>
             <source>Name</source>
             <translation>Name</translation>
         </message>
@@ -636,6 +655,18 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
         <message>
             <source>Plugin</source>
             <translation>Plugin</translation>
+        </message>
+        <message>
+            <source>Login or user ID</source>
+            <translation>Login oder Benutzer-ID</translation>
+        </message>
+        <message>
+            <source>API key</source>
+            <translation>API-Schlüssel</translation>
+        </message>
+        <message>
+            <source>For sites that want an account, such as gelbooru.com or e621. Kept like B.LAIR_QT keeps it: in %1, readable by you.</source>
+            <translation>Für Seiten, die ein Konto verlangen, etwa gelbooru.com oder e621. Abgelegt wie bei B.LAIR_QT: in %1, für dich lesbar.</translation>
         </message>
         <message>
             <source>Python (*.py)</source>

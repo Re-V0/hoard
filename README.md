@@ -40,7 +40,11 @@ leaves the board as it is - a saved picture stays in its place, marked
 **Describe a picture** (`Ctrl+F`) finds the pictures that fit a description
 among the library and the suggestions: CLIP's text half turns the words
 into the same kind of vector as the pictures. It understands English best
-("a girl reading in the rain"). The first search asks to download CLIP's
+("a girl reading in the rain"). At the end of the results **Look on the
+sites** goes further: the tags HOARD knows that are closest to the
+description (by the same text half: "a knight in armour" gives knight,
+armor) are searched on the chosen sites, and what comes back is ranked by
+the description too. The first search asks to download CLIP's
 tokenizer vocabulary (1.3 MB, MIT, checked against git's checksum of it
 at a fixed commit); the text half's weights are in the model file already.
 
@@ -51,7 +55,13 @@ board, on every site.
 
 Under ☰: the library and the sites (below), the theme - the system's,
 B.LAIR_QT's own, or one of B.LAIR_QT's twenty - and the language: English,
-Polish, German, Danish or Russian, as the system, as B.LAIR_QT, or chosen.
+Polish, German, Danish or Russian, as the system, as B.LAIR_QT, or chosen -
+it changes at once, in a new window where the old one was.
+
+The status bar says how good the taste model is: how often it tells a kept
+picture from one not kept among pictures it did not learn from (5-fold
+cross-validation, the area under the ROC curve) - not on the ones it was
+trained on, where every model looks better than it is.
 
 ## Where the pictures come from, where they go
 
@@ -66,12 +76,13 @@ B.LAIR_QT, HOARD asks for a folder on its first start. The choice is kept in
 `sources.json`), the sites added in B.LAIR_QT (its `custom_sources.json`,
 only read) and HOARD's own (`~/.config/hoard/custom_sources.json`, same
 format). Suggestions come from the ticked ones - Danbooru until chosen.
-HOARD speaks the danbooru, gelbooru, moebooru, e621 and philomena engines
-and **B.LAIR_QT's Python plugins** (`build_search_request` /
-`parse_response`), so a plugin written for one works in both. Scraped
-(gelbooru-html), Shimmie and Szurubooru sites are listed but not searched
-yet. Each site is asked at most once a second; tag rarity comes from
-Danbooru's counts, which stand in for every site.
+HOARD speaks every engine B.LAIR_QT does - danbooru, gelbooru, scraped
+gelbooru (no API), moebooru, e621, philomena, shimmie, szurubooru - and
+**B.LAIR_QT's Python plugins** (`build_search_request` / `parse_response`),
+so a plugin written for one works in both. A site that wants an account
+takes a login and an API key, kept like B.LAIR_QT keeps them. Each site is
+asked at most once a second; tag rarity comes from Danbooru's counts, which
+stand in for every site.
 
 The two programs stay in step both ways:
 
@@ -113,6 +124,7 @@ python3 -m hoard_ml fetch-model        # CLIP ViT-B/32, 338 MB, once
 python3 -m hoard_ml fetch --source Danbooru --source Safebooru
 python3 -m hoard_ml sources            # the sites it knows
 python3 -m hoard_ml describe "a cat" --top 5   # search by words
+python3 -m hoard_ml fetch-described "a cat on a sofa" --source Safebooru
 python3 -m hoard_ml embed
 python3 -m hoard_ml train
 python3 -m hoard_ml save ID --folder DIR   # an original into the library
@@ -122,6 +134,12 @@ python3 -m hoard_ml save ID --folder DIR   # an original into the library
 `--folder DIR` and `--exclude DIR`; without a library it exits with code 2.
 `original ID` fetches a suggestion's full-size file into the cache, where
 `save` later finds it.
+
+`packaging/flatpak/io.gitlab.re_v0.Hoard.yml` builds a Flatpak on the KDE
+runtime, with PyTorch's CPU build and the other Python packages as pinned
+wheels (not built here yet: it needs `flatpak-builder` and `org.kde.Sdk//6.10`).
+Inside it, HOARD finds B.LAIR_QT's files on the host, and those of
+B.LAIR_QT's own Flatpak.
 
 `cmake --install build` puts HOARD where a desktop finds it, under the app
 ID `io.gitlab.re_v0.Hoard`: the binary, the `.desktop` file, the AppStream

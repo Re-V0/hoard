@@ -24,11 +24,16 @@
   fetch-vocab                    CLIP's tokenizer vocabulary (once, 1.3 MB)
   describe TEXT [--top N]        a description as a vector, for searching
                                  the board by words
+  describe --serve               the same, kept running: a line in, a line out
+  fetch-described TEXT [--source NAME]...
+                                 candidates for a description: the tags
+                                 closest to it, searched on the sites
   train                          the taste model and the interest clusters
   status                         what the database holds
 """
 
 import argparse
+from collections import Counter
 import sys
 from pathlib import Path
 
@@ -92,7 +97,24 @@ def cmd_describe(args, db):
         print(f"the tokenizer vocabulary is missing; run: python3 -m hoard_ml fetch-vocab")
         sys.exit(3)
     tokenizer = clip_text.Tokenizer(clip_text.vocab_path())
-    vector = clip_text.embed(clip_text.load_model(), tokenizer, [args.text])[0]
+    model = clip_text.load_model()
+    if args.serve:
+        # The window keeps this running: a description a line on stdin,
+        # its vector a line on stdout, the model loaded once.
+        print("ready", flush=True)
+        for line in sys.stdin:
+            text = line.strip()
+            if not text:
+                continue
+            try:
+                vector = clip_text.embed(model, tokenizer, [text])[0]
+                print("vector: " + " ".join(f"{v:.7f}" for v in vector), flush=True)
+            except Exception as error:  # one bad line must not end the others
+                print(f"error: {error}", flush=True)
+        return
+    if not args.text:
+        sys.exit("a description is needed (or --serve)")
+    vector = clip_text.embed(model, tokenizer, [args.text])[0]
     if args.top:
         from . import clip_vision
         ids, x = pindb.vectors(db, clip_vision.MODEL_NAME)
@@ -202,6 +224,34 @@ def cmd_fetch(args, db):
     print(f"added {added} candidates; run embed next")
 
 
+def cmd_fetch_described(args, db):
+    """Pictures for a description from the sites: the tags HOARD knows that
+    say most nearly the same, searched for."""
+    from . import boorus, clip_text
+    from . import sources as sites
+    if not clip_text.vocab_path().exists():
+        print("the tokenizer vocabulary is missing; run: python3 -m hoard_ml fetch-vocab")
+        sys.exit(3)
+    counts = Counter(t for (tags,) in db.execute("SELECT tags FROM images") for t in tags.split())
+    vocabulary = sorted(t for t, n in counts.items() if n >= 2 and not clip_text.META_TAGS.match(t))
+    if not vocabulary:
+        sys.exit("HOARD knows no tags yet; import the library and find new pictures first")
+    model = clip_text.load_model()
+    tokenizer = clip_text.Tokenizer(clip_text.vocab_path())
+    print(f"reading {len(vocabulary)} tags (once; kept in the cache)")
+    vectors = clip_text.tag_vectors(model, tokenizer, vocabulary, paths.cache_dir() / "tag_vectors.npz")
+    description = clip_text.embed(model, tokenizer, [args.text])[0]
+    own = {t.lower() for t in args.block or []}
+    tags = clip_text.closest_tags(description, vectors, args.tags, own | library.blairqt_blacklist(""))
+    print(f"“{args.text}” is closest to: " + ", ".join(tags))
+    known = sites.all_sources()
+    chosen = [s for name in args.source or [boorus.SITE] for s in known if s.name == name]
+    added = boorus.fetch_candidates(db, 0, args.per_query, set(args.ratings.split(",")),
+                                    lambda name: library.blairqt_blacklist(name) | own, chosen,
+                                    searches=clip_text.searches_for(tags, args.queries))
+    print(f"added {added} candidates; run embed next")
+
+
 def cmd_sources(args, db):
     from . import sources as sites
     for source in sites.all_sources():
@@ -237,11 +287,18 @@ def cmd_train(args, db):
         return
     if negatives > 0:
         model = taste.train_logistic(x, y, w)
-        db.execute("INSERT OR REPLACE INTO taste VALUES (?, ?, ?, ?, ?, ?)",
-                   (MODEL_NAME, pindb.to_blob(model.weights), model.bias, positives, negatives, pindb.now()))
-        scores = model.score(x)
-        print(f"taste model: {positives} kept, {negatives} not; mean score kept {scores[y == 1].mean():.2f},"
-              f" not kept {scores[y == 0].mean():.2f}")
+        # The score that means something: on pictures the model did not see.
+        check = taste.held_out(x, y, w)
+        auc = None if check is None or np.isnan(check[0]) else check[0]
+        db.execute("INSERT OR REPLACE INTO taste (model, weights, bias, positives, negatives, trained_at, auc)"
+                   " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                   (MODEL_NAME, pindb.to_blob(model.weights), model.bias, positives, negatives, pindb.now(), auc))
+        line = f"taste model: {positives} kept, {negatives} not"
+        if check is None:
+            line += "; too few pictures to test it on unseen ones"
+        else:
+            line += f"; on pictures it did not learn from (5-fold): AUC {check[0]:.2f}, accuracy {check[1]:.2f}"
+        print(line)
     else:
         print("no negatives yet (no candidates, no \"not for me\"): taste model skipped")
 
@@ -262,8 +319,9 @@ def cmd_status(args, db):
         print(f"vectors ({model}): {count}")
     for verdict, count in db.execute("SELECT verdict, COUNT(*) FROM feedback GROUP BY verdict"):
         print(("liked" if verdict == 1 else "not for me") + f": {count}")
-    for row in db.execute("SELECT model, positives, negatives, trained_at FROM taste"):
-        print(f"taste ({row[0]}): {row[1]} kept / {row[2]} not, {row[3]}")
+    for row in db.execute("SELECT model, positives, negatives, trained_at, auc FROM taste"):
+        tested = f", AUC {row[4]:.2f} on unseen pictures" if row[4] is not None else ""
+        print(f"taste ({row[0]}): {row[1]} kept / {row[2]} not, {row[3]}{tested}")
 
 
 def main(argv=None):
@@ -302,10 +360,21 @@ def main(argv=None):
                    help="a tag left out besides B.LAIR_QT's blacklist (again for more)")
     p.set_defaults(run=cmd_fetch)
     sub.add_parser("sources", help="the sites HOARD knows").set_defaults(run=cmd_sources)
+    p = sub.add_parser("fetch-described", help="pictures for a description, from the sites")
+    p.add_argument("text")
+    p.add_argument("--tags", type=int, default=3, help="how many of the closest tags to use")
+    p.add_argument("--queries", type=int, default=4)
+    p.add_argument("--per-query", type=int, default=20)
+    p.add_argument("--ratings", default="g,s", help="ratings to keep (g, s, q, e)")
+    p.add_argument("--source", metavar="NAME", action="append")
+    p.add_argument("--block", metavar="TAG", action="append")
+    p.set_defaults(run=cmd_fetch_described)
     sub.add_parser("fetch-vocab", help="CLIP's tokenizer vocabulary, for describe (once, 1.3 MB)").set_defaults(
         run=cmd_fetch_vocab)
     p = sub.add_parser("describe", help="a description as a vector")
-    p.add_argument("text")
+    p.add_argument("text", nargs="?", default="")
+    p.add_argument("--serve", action="store_true",
+                   help="keep running: a description per line on stdin, its vector per line on stdout")
     p.add_argument("--top", type=int, default=0, help="also list the best matching pictures")
     p.set_defaults(run=cmd_describe)
     sub.add_parser("train").set_defaults(run=cmd_train)

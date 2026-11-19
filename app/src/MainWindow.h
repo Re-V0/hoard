@@ -15,6 +15,7 @@
 
 #include <QList>
 #include <QMainWindow>
+#include <QProcessEnvironment>
 #include <QSet>
 #include <QStringList>
 #include <QVector>
@@ -77,6 +78,13 @@ public:
     };
     void runJob(const Job &job);
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+signals:
+    // The language was changed: the program opens a new window in it.
+    void languageChanged();
+
 public slots:
     void showFeed();
     void showLibrary();
@@ -119,6 +127,11 @@ private:
     void judge(int pinIndex, int verdict);
     void save(int pinIndex);
     void runNext();
+    QProcessEnvironment pythonEnvironment() const;
+    // Descriptions go to a Python process that stays: the model loads once.
+    void describe(const QString &text);
+    bool startDescriber();
+    void readDescriber();
     void firstStart();
     void offerUndo(const QString &message);
     void chooseLanguage(const QString &code);
@@ -147,10 +160,15 @@ private:
     // Descriptions read this session, by their text.
     QHash<QString, std::vector<float>> m_descriptions;
     QProcess *m_python = nullptr;
+    QProcess *m_describer = nullptr;
+    QByteArray m_describerOutput;
+    QStringList m_describing; // sent to it, in order, not answered yet
     QList<Job> m_queue;
     QString m_output;
     // Whether what ran since the queue was last empty changes the view.
     bool m_refreshAfter = false;
+    // A language chosen while Python worked: changed when it is done.
+    bool m_languagePending = false;
     // The last "not for me": the picture's id and what it was before.
     qint64 m_undoId = 0;
     int m_undoVerdict = 0;
