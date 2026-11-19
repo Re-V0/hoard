@@ -104,6 +104,21 @@ void setOwnBlacklist(const QStringList &tags);
 // CLIP's tokenizer vocabulary, for searching by description.
 QString vocabFile();
 
+// The CLIP add-on: likeness of pictures, search by description, tags for
+// pictures without any, duplicates across sites. HOARD works without it, on
+// tags. On by default only where its model is there already.
+struct ClipState {
+    bool torch = false;  // PyTorch importable by python3
+    bool regex = false;  // the regex package, for descriptions
+    bool model = false;  // the weights downloaded
+    bool vocab = false;  // the tokenizer's vocabulary downloaded
+};
+ClipState clipState();
+// For the tests: what clipState() reports, instead of asking python3.
+void setClipStateForTests(const ClipState *state);
+bool clipEnabled();
+void setClipEnabled(bool on);
+
 // The look: "" the system's, "blairqt" whatever B.LAIR_QT uses, or the name
 // of one of B.LAIR_QT's themes.
 QString theme();

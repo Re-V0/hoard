@@ -198,10 +198,6 @@ Wskaż folder z obrazami, które lubisz: HOARD nauczy się na nich twojego gustu
             <translation>Nie można otworzyć bazy %1: %2</translation>
         </message>
         <message>
-            <source>Without the CLIP model pictures have no vectors - there is nothing to compare.</source>
-            <translation>Bez modelu CLIP obrazy nie mają wektorów - nie ma czego porównywać.</translation>
-        </message>
-        <message>
             <source>Folder for saved pictures</source>
             <translation>Folder zapisywanych obrazów</translation>
         </message>
@@ -314,6 +310,10 @@ Kliknij „Pobierz nowe”, żeby znaleźć obrazy podobne do twojej biblioteki.
             <translation>Czarna lista…</translation>
         </message>
         <message>
+            <source>CLIP add-on…</source>
+            <translation>Dodatek CLIP…</translation>
+        </message>
+        <message>
             <source>Theme</source>
             <translation>Motyw</translation>
         </message>
@@ -332,6 +332,50 @@ Kliknij „Pobierz nowe”, żeby znaleźć obrazy podobne do twojej biblioteki.
         <message>
             <source>Suggestions from: %1</source>
             <translation>Propozycje z: %1</translation>
+        </message>
+        <message>
+            <source>CLIP add-on</source>
+            <translation>Dodatek CLIP</translation>
+        </message>
+        <message>
+            <source>&lt;p&gt;HOARD learns your taste from tags. The CLIP add-on also lets it see the pictures: “more like this” by how they look, searching by a description, tags for pictures from folders, the same picture found on two sites.&lt;/p&gt;&lt;p&gt;%1 PyTorch&lt;br&gt;%2 the CLIP model (338 MB)&lt;br&gt;%3 the vocabulary for descriptions (1.3 MB)&lt;/p&gt;&lt;p&gt;The add-on is &lt;b&gt;%4&lt;/b&gt;.&lt;/p&gt;</source>
+            <translation>&lt;p&gt;HOARD uczy się twojego gustu z tagów. Dodatek CLIP pozwala mu też widzieć obrazy: „więcej takich” według wyglądu, wyszukiwanie opisem, tagi dla obrazów z folderów, ten sam obraz znaleziony na dwóch stronach.&lt;/p&gt;&lt;p&gt;%1 PyTorch&lt;br&gt;%2 model CLIP (338 MB)&lt;br&gt;%3 słownik do opisów (1,3 MB)&lt;/p&gt;&lt;p&gt;Dodatek jest &lt;b&gt;%4&lt;/b&gt;.&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>on</source>
+            <translation>włączony</translation>
+        </message>
+        <message>
+            <source>off</source>
+            <translation>wyłączony</translation>
+        </message>
+        <message>
+            <source>Turn on</source>
+            <translation>Włącz</translation>
+        </message>
+        <message>
+            <source>Turn off</source>
+            <translation>Wyłącz</translation>
+        </message>
+        <message>
+            <source>Remove its files</source>
+            <translation>Usuń jego pliki</translation>
+        </message>
+        <message>
+            <source>The add-on needs PyTorch for python3. On Arch: &lt;b&gt;sudo pacman -S python-pytorch&lt;/b&gt; (or python-pytorch-cuda); elsewhere: &lt;b&gt;pip install torch&lt;/b&gt;. Then turn it on again.</source>
+            <translation>Dodatek potrzebuje PyTorcha dla python3. Na Archu: &lt;b&gt;sudo pacman -S python-pytorch&lt;/b&gt; (albo python-pytorch-cuda); gdzie indziej: &lt;b&gt;pip install torch&lt;/b&gt;. Potem włącz go ponownie.</translation>
+        </message>
+        <message>
+            <source>The CLIP add-on is off; HOARD works on tags.</source>
+            <translation>Dodatek CLIP wyłączony; HOARD działa na tagach.</translation>
+        </message>
+        <message>
+            <source>Delete the CLIP model and vocabulary from %1? They can be downloaded again.</source>
+            <translation>Usunąć model CLIP i słownik z %1? Można je pobrać ponownie.</translation>
+        </message>
+        <message>
+            <source>The CLIP add-on's files are deleted; HOARD works on tags.</source>
+            <translation>Pliki dodatku CLIP usunięte; HOARD działa na tagach.</translation>
         </message>
         <message numerus="yes">
             <source>Blacklist saved: %n tag(s) of HOARD's own</source>
@@ -422,10 +466,6 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Bib
             <translation>Ten obraz nie ma jeszcze wektora - policzy go „Pobierz nowe”.</translation>
         </message>
         <message>
-            <source>Searching needs the CLIP model - “Find new” downloads it.</source>
-            <translation>Wyszukiwanie potrzebuje modelu CLIP - pobierze go „Pobierz nowe”.</translation>
-        </message>
-        <message>
             <source>Reading the description…</source>
             <translation>Czytam opis…</translation>
         </message>
@@ -500,6 +540,10 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Bib
         <message>
             <source>python3 could not be started: %1</source>
             <translation>Nie można uruchomić python3: %1</translation>
+        </message>
+        <message>
+            <source>Searching by description needs the CLIP add-on (☰ → CLIP add-on).</source>
+            <translation>Wyszukiwanie opisem wymaga dodatku CLIP (☰ → Dodatek CLIP).</translation>
         </message>
         <message>
             <source>Saving failed - details in the ML log.</source>

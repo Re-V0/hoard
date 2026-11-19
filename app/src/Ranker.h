@@ -55,7 +55,10 @@ struct FeedInput {
     const Matrix *interests = nullptr;
     Blacklist blacklist;
     // A candidate this close to something already kept is the same picture
-    // (another site, another size) and is left out.
+    // (another site, another size) and is left out - by CLIP's vectors
+    // (pins' clipRow), when the add-on made them: two pictures with the same
+    // tags are not the same picture.
+    const Matrix *duplicates = nullptr;
     float duplicateThreshold = 0.95f;
     // Every n-th place goes to something the model is less sure about, so
     // the feed does not close in on what it already knows. 0 turns it off.

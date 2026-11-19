@@ -31,7 +31,7 @@ from . import sources as sites
 
 SITE = "Danbooru"
 BASE = "https://danbooru.donmai.us"
-USER_AGENT = "hoard/0.5 (personal prototype)"
+USER_AGENT = "hoard/0.6 (personal prototype)"
 SKIPPED_EXTENSIONS = {"mp4", "webm", "zip", "swf", "mkv", "mov"}
 PREVIEW_SIZE = 360
 # How deep one search goes when the first pages hold nothing new.

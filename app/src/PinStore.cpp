@@ -123,16 +123,20 @@ bool PinStore::reload()
     m_interests = Matrix();
     m_tagNet = TagNet();
     m_pinOfRow.clear();
+    m_clipVectors = Matrix();
+    m_pinOfClipRow.clear();
 
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral(
         "SELECT images.id, kind, source, post_id, local_path, thumb_path, post_url, tags, rating, width, height,"
-        "       feedback.verdict, embeddings.vector, guessed_tags"
+        "       feedback.verdict, tagspace.vector, guessed_tags, clip.vector"
         " FROM images"
         " LEFT JOIN feedback ON feedback.image_id = images.id"
-        " LEFT JOIN embeddings ON embeddings.image_id = images.id AND embeddings.model = :model"
+        " LEFT JOIN embeddings AS tagspace ON tagspace.image_id = images.id AND tagspace.model = :model"
+        " LEFT JOIN embeddings AS clip ON clip.image_id = images.id AND clip.model = :clip"
         " ORDER BY images.id DESC"));
     q.bindValue(QStringLiteral(":model"), QString::fromLatin1(kModel));
+    q.bindValue(QStringLiteral(":clip"), QString::fromLatin1(kClipModel));
     if (!q.exec()) {
         m_error = q.lastError().text();
         return false;
@@ -161,6 +165,17 @@ bool PinStore::reload()
                 pin.vectorRow = m_vectors.rows();
                 m_vectors.append(values.data());
                 m_pinOfRow.insert(pin.vectorRow, int(m_pins.size()));
+            }
+        }
+        const QByteArray clipBlob = q.value(14).toByteArray();
+        if (!clipBlob.isEmpty()) {
+            const std::vector<float> values = floatsFromBlob(clipBlob);
+            if (m_clipVectors.dim == 0)
+                m_clipVectors.dim = int(values.size());
+            if (int(values.size()) == m_clipVectors.dim) {
+                pin.clipRow = m_clipVectors.rows();
+                m_clipVectors.append(values.data());
+                m_pinOfClipRow.insert(pin.clipRow, int(m_pins.size()));
             }
         }
         m_pins.append(pin);

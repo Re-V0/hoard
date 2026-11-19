@@ -266,10 +266,6 @@ Vælg en mappe med billeder, du kan lide: HOARD lærer din smag af dem. Filerne 
             <translation>Uden bibliotek er der intet at lære af - vælg et i menuen.</translation>
         </message>
         <message>
-            <source>Without the CLIP model pictures have no vectors - there is nothing to compare.</source>
-            <translation>Uden CLIP-modellen har billederne ingen vektorer - der er intet at sammenligne.</translation>
-        </message>
-        <message>
             <source>No site chosen: “Find new” only reads the library.</source>
             <translation>Ingen side valgt: “Find nye” læser kun biblioteket.</translation>
         </message>
@@ -389,16 +385,60 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
             <translation>Dette billede har ingen vektor endnu - “Find nye” beregner den.</translation>
         </message>
         <message>
-            <source>Searching needs the CLIP model - “Find new” downloads it.</source>
-            <translation>Søgning kræver CLIP-modellen - “Find nye” henter den.</translation>
-        </message>
-        <message>
             <source>Reading the description…</source>
             <translation>Læser beskrivelsen…</translation>
         </message>
         <message>
             <source>Could not read the description - details in the ML log.</source>
             <translation>Kunne ikke læse beskrivelsen - detaljer i ML-loggen.</translation>
+        </message>
+        <message>
+            <source>CLIP add-on…</source>
+            <translation>CLIP-tilføjelse…</translation>
+        </message>
+        <message>
+            <source>CLIP add-on</source>
+            <translation>CLIP-tilføjelse</translation>
+        </message>
+        <message>
+            <source>&lt;p&gt;HOARD learns your taste from tags. The CLIP add-on also lets it see the pictures: “more like this” by how they look, searching by a description, tags for pictures from folders, the same picture found on two sites.&lt;/p&gt;&lt;p&gt;%1 PyTorch&lt;br&gt;%2 the CLIP model (338 MB)&lt;br&gt;%3 the vocabulary for descriptions (1.3 MB)&lt;/p&gt;&lt;p&gt;The add-on is &lt;b&gt;%4&lt;/b&gt;.&lt;/p&gt;</source>
+            <translation>&lt;p&gt;HOARD lærer din smag af tags. CLIP-tilføjelsen lader det også se billederne: “flere som denne” efter udseende, søgning efter en beskrivelse, tags til billeder fra mapper, det samme billede fundet på to sider.&lt;/p&gt;&lt;p&gt;%1 PyTorch&lt;br&gt;%2 CLIP-modellen (338 MB)&lt;br&gt;%3 ordforrådet til beskrivelser (1,3 MB)&lt;/p&gt;&lt;p&gt;Tilføjelsen er &lt;b&gt;%4&lt;/b&gt;.&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>on</source>
+            <translation>slået til</translation>
+        </message>
+        <message>
+            <source>off</source>
+            <translation>slået fra</translation>
+        </message>
+        <message>
+            <source>Turn on</source>
+            <translation>Slå til</translation>
+        </message>
+        <message>
+            <source>Turn off</source>
+            <translation>Slå fra</translation>
+        </message>
+        <message>
+            <source>Remove its files</source>
+            <translation>Fjern dens filer</translation>
+        </message>
+        <message>
+            <source>The add-on needs PyTorch for python3. On Arch: &lt;b&gt;sudo pacman -S python-pytorch&lt;/b&gt; (or python-pytorch-cuda); elsewhere: &lt;b&gt;pip install torch&lt;/b&gt;. Then turn it on again.</source>
+            <translation>Tilføjelsen kræver PyTorch til python3. På Arch: &lt;b&gt;sudo pacman -S python-pytorch&lt;/b&gt; (eller python-pytorch-cuda); andre steder: &lt;b&gt;pip install torch&lt;/b&gt;. Slå den så til igen.</translation>
+        </message>
+        <message>
+            <source>The CLIP add-on is off; HOARD works on tags.</source>
+            <translation>CLIP-tilføjelsen er slået fra; HOARD arbejder med tags.</translation>
+        </message>
+        <message>
+            <source>Delete the CLIP model and vocabulary from %1? They can be downloaded again.</source>
+            <translation>Slet CLIP-modellen og ordforrådet fra %1? De kan hentes igen.</translation>
+        </message>
+        <message>
+            <source>The CLIP add-on's files are deleted; HOARD works on tags.</source>
+            <translation>CLIP-tilføjelsens filer er slettet; HOARD arbejder med tags.</translation>
         </message>
         <message>
             <source>The language changes when the current task is done.</source>
@@ -425,6 +465,10 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
                 <numerusform>%n billede med dette tag; “Søg på siderne” finder flere</numerusform>
                 <numerusform>%n billeder med dette tag; “Søg på siderne” finder flere</numerusform>
             </translation>
+        </message>
+        <message>
+            <source>Searching by description needs the CLIP add-on (☰ → CLIP add-on).</source>
+            <translation>Søgning efter beskrivelse kræver CLIP-tilføjelsen (☰ → CLIP-tilføjelse).</translation>
         </message>
         <message>
             <source>Without CLIP's vocabulary a description cannot be read.</source>

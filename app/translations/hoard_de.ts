@@ -266,10 +266,6 @@ Wähle einen Ordner mit Bildern, die du magst: HOARD lernt daraus deinen Geschma
             <translation>Ohne Bibliothek gibt es nichts zu lernen - wähle eine im Menü.</translation>
         </message>
         <message>
-            <source>Without the CLIP model pictures have no vectors - there is nothing to compare.</source>
-            <translation>Ohne das CLIP-Modell haben Bilder keine Vektoren - es gibt nichts zu vergleichen.</translation>
-        </message>
-        <message>
             <source>No site chosen: “Find new” only reads the library.</source>
             <translation>Keine Seite gewählt: „Neue suchen“ liest nur die Bibliothek.</translation>
         </message>
@@ -389,16 +385,60 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
             <translation>Dieses Bild hat noch keinen Vektor - „Neue suchen“ berechnet ihn.</translation>
         </message>
         <message>
-            <source>Searching needs the CLIP model - “Find new” downloads it.</source>
-            <translation>Die Suche braucht das CLIP-Modell - „Neue suchen“ lädt es herunter.</translation>
-        </message>
-        <message>
             <source>Reading the description…</source>
             <translation>Lese die Beschreibung…</translation>
         </message>
         <message>
             <source>Could not read the description - details in the ML log.</source>
             <translation>Die Beschreibung konnte nicht gelesen werden - Details im ML-Protokoll.</translation>
+        </message>
+        <message>
+            <source>CLIP add-on…</source>
+            <translation>CLIP-Erweiterung…</translation>
+        </message>
+        <message>
+            <source>CLIP add-on</source>
+            <translation>CLIP-Erweiterung</translation>
+        </message>
+        <message>
+            <source>&lt;p&gt;HOARD learns your taste from tags. The CLIP add-on also lets it see the pictures: “more like this” by how they look, searching by a description, tags for pictures from folders, the same picture found on two sites.&lt;/p&gt;&lt;p&gt;%1 PyTorch&lt;br&gt;%2 the CLIP model (338 MB)&lt;br&gt;%3 the vocabulary for descriptions (1.3 MB)&lt;/p&gt;&lt;p&gt;The add-on is &lt;b&gt;%4&lt;/b&gt;.&lt;/p&gt;</source>
+            <translation>&lt;p&gt;HOARD lernt deinen Geschmack aus Tags. Die CLIP-Erweiterung lässt es auch die Bilder sehen: „Mehr davon“ nach dem Aussehen, Suche nach einer Beschreibung, Tags für Bilder aus Ordnern, dasselbe Bild auf zwei Seiten.&lt;/p&gt;&lt;p&gt;%1 PyTorch&lt;br&gt;%2 das CLIP-Modell (338 MB)&lt;br&gt;%3 das Vokabular für Beschreibungen (1,3 MB)&lt;/p&gt;&lt;p&gt;Die Erweiterung ist &lt;b&gt;%4&lt;/b&gt;.&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>on</source>
+            <translation>an</translation>
+        </message>
+        <message>
+            <source>off</source>
+            <translation>aus</translation>
+        </message>
+        <message>
+            <source>Turn on</source>
+            <translation>Einschalten</translation>
+        </message>
+        <message>
+            <source>Turn off</source>
+            <translation>Ausschalten</translation>
+        </message>
+        <message>
+            <source>Remove its files</source>
+            <translation>Seine Dateien löschen</translation>
+        </message>
+        <message>
+            <source>The add-on needs PyTorch for python3. On Arch: &lt;b&gt;sudo pacman -S python-pytorch&lt;/b&gt; (or python-pytorch-cuda); elsewhere: &lt;b&gt;pip install torch&lt;/b&gt;. Then turn it on again.</source>
+            <translation>Die Erweiterung braucht PyTorch für python3. Auf Arch: &lt;b&gt;sudo pacman -S python-pytorch&lt;/b&gt; (oder python-pytorch-cuda); anderswo: &lt;b&gt;pip install torch&lt;/b&gt;. Dann schalte sie wieder ein.</translation>
+        </message>
+        <message>
+            <source>The CLIP add-on is off; HOARD works on tags.</source>
+            <translation>Die CLIP-Erweiterung ist aus; HOARD arbeitet mit Tags.</translation>
+        </message>
+        <message>
+            <source>Delete the CLIP model and vocabulary from %1? They can be downloaded again.</source>
+            <translation>Das CLIP-Modell und das Vokabular aus %1 löschen? Sie lassen sich wieder herunterladen.</translation>
+        </message>
+        <message>
+            <source>The CLIP add-on's files are deleted; HOARD works on tags.</source>
+            <translation>Die Dateien der CLIP-Erweiterung sind gelöscht; HOARD arbeitet mit Tags.</translation>
         </message>
         <message>
             <source>The language changes when the current task is done.</source>
@@ -425,6 +465,10 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
                 <numerusform>%n Bild mit diesem Tag; „Auf den Seiten suchen“ findet mehr</numerusform>
                 <numerusform>%n Bilder mit diesem Tag; „Auf den Seiten suchen“ findet mehr</numerusform>
             </translation>
+        </message>
+        <message>
+            <source>Searching by description needs the CLIP add-on (☰ → CLIP add-on).</source>
+            <translation>Die Suche nach Beschreibung braucht die CLIP-Erweiterung (☰ → CLIP-Erweiterung).</translation>
         </message>
         <message>
             <source>Without CLIP's vocabulary a description cannot be read.</source>

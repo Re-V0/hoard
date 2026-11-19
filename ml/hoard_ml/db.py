@@ -16,6 +16,10 @@ import numpy as np
 from . import paths
 
 VECTOR_DTYPE = np.dtype("<f4")
+# The two kinds of vectors: what the tags say (always), and what CLIP sees
+# (the add-on, when installed).
+TAG_MODEL = "tags-v1"
+CLIP_MODEL = "clip-vit-b32"
 
 
 def now() -> str:
@@ -88,3 +92,7 @@ def vectors(db: sqlite3.Connection, model: str, where: str = "1", args: tuple = 
     if not rows:
         return [], np.zeros((0, 0), dtype=np.float32)
     return [r[0] for r in rows], np.stack([from_blob(r[1]) for r in rows])
+
+
+def has_vectors(db: sqlite3.Connection, model: str) -> bool:
+    return db.execute("SELECT 1 FROM embeddings WHERE model = ? LIMIT 1", (model,)).fetchone() is not None

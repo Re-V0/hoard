@@ -131,6 +131,8 @@ struct World {
         pin.kind = kind;
         pin.tags = tags;
         pin.vectorRow = vectors.rows();
+        // The same vectors stand in for CLIP's (duplicates are found by them).
+        pin.clipRow = pin.vectorRow;
         if (vectors.dim == 0)
             vectors.dim = int(v.size());
         vectors.append(v.data());
@@ -174,6 +176,7 @@ Ranker::FeedInput inputFor(const World &w)
     input.vectors = &w.vectors;
     input.taste = &w.taste;
     input.interests = &w.interests;
+    input.duplicates = &w.vectors;
     return input;
 }
 
@@ -234,6 +237,12 @@ void testRanking()
     for (const auto &item : Ranker::feed(inputFor(copies)))
         copyOffered = copyOffered || item.pin == copy;
     check("a copy of a kept picture is left out", !copyOffered);
+    Ranker::FeedInput tagsOnly = inputFor(copies);
+    tagsOnly.duplicates = nullptr;
+    bool sameTagsOffered = false;
+    for (const auto &item : Ranker::feed(tagsOnly))
+        sameTagsOffered = sameTagsOffered || item.pin == copy;
+    check("without CLIP, the same tags are not taken for the same picture", sameTagsOffered);
 
     // The blacklist, on tags, ignoring case.
     Ranker::FeedInput blocked = inputFor(w);
@@ -320,11 +329,15 @@ struct FakeMl {
             check("fake image inserted", false, q.lastError().text());
         const qint64 id = q.lastInsertId().toLongLong();
         if (!vector.empty()) {
-            q.prepare(QStringLiteral("INSERT INTO embeddings VALUES (?, 'clip-vit-b32', ?)"));
-            q.addBindValue(id);
-            q.addBindValue(blob(vector));
-            if (!q.exec())
-                check("fake vector inserted", false, q.lastError().text());
+            // The same vector in tag space and as CLIP's.
+            for (const char *model : {"tags-v1", "clip-vit-b32"}) {
+                q.prepare(QStringLiteral("INSERT INTO embeddings VALUES (?, ?, ?)"));
+                q.addBindValue(id);
+                q.addBindValue(QString::fromLatin1(model));
+                q.addBindValue(blob(vector));
+                if (!q.exec())
+                    check("fake vector inserted", false, q.lastError().text());
+            }
         }
         return id;
     }
@@ -359,10 +372,10 @@ void testStore()
         ml.image(QStringLiteral("candidate"), QStringLiteral("/novector.jpg"), 100, 100, {});
         QSqlQuery q(ml.db);
         q.prepare(QStringLiteral("INSERT INTO taste (model, weights, bias, positives, negatives, trained_at, auc)"
-                                 " VALUES ('clip-vit-b32', ?, 0.25, 1, 1, 'now', 0.875)"));
+                                 " VALUES ('tags-v1', ?, 0.25, 1, 1, 'now', 0.875)"));
         q.addBindValue(blob({0.5f, -0.5f, 0.0f}));
         q.exec();
-        q.prepare(QStringLiteral("INSERT INTO clusters VALUES ('clip-vit-b32', 0, ?, 3)"));
+        q.prepare(QStringLiteral("INSERT INTO clusters VALUES ('tags-v1', 0, ?, 3)"));
         q.addBindValue(blob({1.0f, 0.0f, 0.0f}));
         q.exec();
         q.prepare(QStringLiteral("INSERT INTO feedback VALUES (?, 1, 'now')"));
@@ -523,15 +536,20 @@ void testLibrarySource()
     window.askForFolder = [&]() { ++folderAsked; return folderAnswer; };
     window.askToDownloadModel = [&]() { ++modelAsked; return modelAnswer; };
 
-    check("without the model, a no to the download plans nothing", window.plan(true).isEmpty() && modelAsked == 1);
-    modelAnswer = true;
-    const QList<QStringList> full = window.plan(true);
-    const QList<QStringList> expected{Library::setup().importCommand(), {QStringLiteral("learn-tags")},
+    const QList<QStringList> tagsOnly{Library::setup().importCommand(), {QStringLiteral("learn-tags")},
                                       {QStringLiteral("fetch"), QStringLiteral("--source"), QStringLiteral("Danbooru")},
-                                      {QStringLiteral("fetch-model")}, {QStringLiteral("embed")}, {QStringLiteral("train")}};
-    check("a yes downloads it before the vectors", full == expected);
+                                      {QStringLiteral("train")}};
+    check("without CLIP the tags are enough, and nothing is asked", window.plan(true) == tagsOnly && modelAsked == 0);
+    check("the CLIP add-on is off without its model", !Library::clipEnabled());
     touch(Library::modelFile());
-    check("with the model there, nothing is asked", window.plan(false).size() == 3 && modelAsked == 2);
+    QList<QStringList> withClip = tagsOnly;
+    withClip.insert(3, {QStringLiteral("embed")});
+    check("with its model there, it is on and the pictures get CLIP's vectors too",
+          Library::clipEnabled() && window.plan(true) == withClip && modelAsked == 0);
+    Library::setClipEnabled(false);
+    check("turned off, it is left out", window.plan(true) == tagsOnly);
+    Library::setClipEnabled(true);
+    check("with the model there, nothing is asked", window.plan(false).size() == 3 && modelAsked == 0);
     check("no folder was asked for while B.LAIR_QT is there", folderAsked == 0);
 
     QFile::remove(Library::blairqtDatabase());
