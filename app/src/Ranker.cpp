@@ -8,6 +8,7 @@
 #include "Ranker.h"
 #include "Library.h"
 
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
@@ -34,7 +35,22 @@ float dot(const float *a, const float *b, int dim)
     return sum;
 }
 
-QVector<int> similar(const Matrix &vectors, int row, int k)
+namespace {
+
+// A number from a row and a seed, the same for both: ties are broken by it.
+quint32 mix(quint32 seed, int row)
+{
+    quint32 x = seed ^ (quint32(row) * 0x9E3779B9u);
+    x ^= x >> 16;
+    x *= 0x85EBCA6Bu;
+    x ^= x >> 13;
+    x *= 0xC2B2AE35u;
+    return x ^ (x >> 16);
+}
+
+} // namespace
+
+QVector<int> similar(const Matrix &vectors, int row, int k, quint32 seed)
 {
     if (row < 0 || row >= vectors.rows() || k <= 0)
         return {};
@@ -47,7 +63,11 @@ QVector<int> similar(const Matrix &vectors, int row, int k)
     }
     const size_t keep = std::min(scored.size(), size_t(k));
     std::partial_sort(scored.begin(), scored.begin() + qsizetype(keep), scored.end(),
-                      [](const auto &a, const auto &b) { return a.first > b.first; });
+                      [seed](const auto &a, const auto &b) {
+                          if (a.first != b.first)
+                              return a.first > b.first;
+                          return mix(seed, a.second) < mix(seed, b.second);
+                      });
     QVector<int> rows;
     for (size_t i = 0; i < keep; ++i)
         rows.append(scored[i].second);
@@ -229,6 +249,93 @@ QSet<QString> blairqtBlacklist(const QString &source, const QString &settingsPat
     if (encoded != source)
         add(settings.value(QStringLiteral("blacklistPerSource/") + source).toStringList());
     return tags;
+}
+
+bool isMetaTag(const QString &tag)
+{
+    static const QRegularExpression meta(QStringLiteral(
+        "^(highres|absurdres|incredibly_absurdres|lowres|tagme|md5_mismatch|translated|revision|duplicate|"
+        "jpeg_artifacts|artist_name|signature|watermark|web_address|dated|commentary|official_art|bad_.*|"
+        ".*_commentary|.*_request|check_.*|.*_id)$"));
+    return meta.match(tag).hasMatch();
+}
+
+QStringList tagsOf(const Pin &pin)
+{
+    return (pin.tags.isEmpty() ? pin.guessedTags : pin.tags).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+}
+
+QSet<QString> genericTags(const QVector<Pin> &pins, double share)
+{
+    QHash<QString, int> counts;
+    for (const Pin &pin : pins) {
+        const QStringList tags = tagsOf(pin);
+        for (const QString &tag : QSet<QString>(tags.cbegin(), tags.cend()))
+            ++counts[tag];
+    }
+    const int needed = std::max(3, int(std::ceil(share * double(pins.size()))));
+    QSet<QString> generic;
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
+        if (it.value() >= needed && !isMetaTag(it.key()))
+            generic.insert(it.key());
+    }
+    return generic;
+}
+
+QVector<int> explore(const QVector<Pin> &pins, int clicked, const QVector<int> &shown,
+                     const QSet<QString> &generic, const Blacklist &blacklist, int count, quint32 seed,
+                     double overlap)
+{
+    if (clicked < 0 || clicked >= pins.size() || count <= 0)
+        return {};
+    QSet<QString> anchor;
+    for (const QString &tag : tagsOf(pins.at(clicked))) {
+        if (generic.contains(tag))
+            anchor.insert(tag);
+    }
+    if (anchor.isEmpty())
+        return {};
+    const QSet<int> skip(shown.cbegin(), shown.cend());
+    // Weighted sampling without replacement: each picture's key is
+    // u^(1/weight) for a uniform u; the largest keys win (Efraimidis-Spirakis).
+    std::mt19937 random(seed);
+    std::uniform_real_distribution<double> uniform(1e-12, 1.0);
+    std::vector<std::pair<double, int>> keyed;
+    for (int i = 0; i < pins.size(); ++i) {
+        const Pin &pin = pins.at(i);
+        if (i == clicked || skip.contains(i) || pin.verdict < 0 || isBlacklisted(pin, blacklist))
+            continue;
+        int shared = 0;
+        for (const QString &tag : tagsOf(pin))
+            shared += anchor.contains(tag) ? 1 : 0;
+        const double part = double(shared) / double(anchor.size());
+        if (part < overlap)
+            continue;
+        keyed.emplace_back(std::pow(uniform(random), 1.0 / part), i);
+    }
+    const size_t keep = std::min(keyed.size(), size_t(count));
+    std::partial_sort(keyed.begin(), keyed.begin() + qsizetype(keep), keyed.end(),
+                      [](const auto &a, const auto &b) { return a.first > b.first; });
+    QVector<int> picks;
+    for (size_t i = 0; i < keep; ++i)
+        picks.append(keyed[i].second);
+    return picks;
+}
+
+QVector<int> interleave(const QVector<int> &order, const QVector<int> &picks, int every)
+{
+    if (every <= 1 || picks.isEmpty())
+        return order + picks;
+    QVector<int> mixed;
+    qsizetype next = 0;
+    for (const int item : order) {
+        if ((mixed.size() + 1) % every == 0 && next < picks.size())
+            mixed.append(picks.at(next++));
+        mixed.append(item);
+    }
+    while (next < picks.size())
+        mixed.append(picks.at(next++));
+    return mixed;
 }
 
 QStringList relatedTags(const TagNet &net, const QStringList &tags, int count)

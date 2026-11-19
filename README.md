@@ -193,9 +193,17 @@ previews (anything from before this was noted here).
    big interest does not drown a small one: the feed takes turns between
    them.
 5. **The feed** orders candidates by taste score and closeness to an
-   interest, gives every fifth place to something less certain, so that it
-   does not close in on itself, and - with the CLIP add-on - leaves out
-   copies of what you keep (CLIP cosine ≥ 0.95).
+   interest, gives every fifth place to something less certain, drawn
+   from the lower half - a new draw at every Refresh, the same one in
+   between - so that it does not close in on itself, and, with the CLIP
+   add-on, leaves out copies of what you keep (CLIP cosine ≥ 0.95).
+6. **More like this** gives the nearest pictures (by look with the add-on,
+   by tags without), pictures exactly as near in a drawn order. Every fifth
+   place goes to a picture further away that shares at least a quarter of
+   the clicked one's generic tags (those on 5 % of all pictures, like 1girl
+   or hat): the same kind of picture, not something unrelated, and not more
+   of the very same either. The more of them it shares, the likelier. (Half
+   left about 40 pictures of 760 to draw from; one shared tag, nearly all.)
 
 **With the add-on**, CLIP's vision transformer
 (`ml/hoard_ml/clip_vision.py`, OpenAI's weights) also turns each picture

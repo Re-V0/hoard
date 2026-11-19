@@ -373,10 +373,6 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
             </translation>
         </message>
         <message>
-            <source>First the picture you clicked, then the most alike</source>
-            <translation>Først billedet, du klikkede på, så de mest lignende</translation>
-        </message>
-        <message>
             <source>The pictures that fit the description best come first</source>
             <translation>De billeder, der passer bedst, kommer først</translation>
         </message>
@@ -458,6 +454,10 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
                 <numerusform>%n forslag; interesser: %1; på ukendte billeder skelner smagsmodellen gemt fra andet i %2% af tilfældene</numerusform>
                 <numerusform>%n forslag; interesser: %1; på ukendte billeder skelner smagsmodellen gemt fra andet i %2% af tilfældene</numerusform>
             </translation>
+        </message>
+        <message>
+            <source>First the picture you clicked, then the most alike; every fifth is of the same kind but further away</source>
+            <translation>Først billedet, du klikkede på, så de mest lignende; hvert femte er af samme slags, men længere væk</translation>
         </message>
         <message numerus="yes">
             <source>%n picture(s) with this tag; “Look on the sites” finds more</source>

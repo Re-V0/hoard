@@ -373,10 +373,6 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
             </translation>
         </message>
         <message>
-            <source>First the picture you clicked, then the most alike</source>
-            <translation>Zuerst das angeklickte Bild, dann die ähnlichsten</translation>
-        </message>
-        <message>
             <source>The pictures that fit the description best come first</source>
             <translation>Die Bilder, die am besten passen, zuerst</translation>
         </message>
@@ -458,6 +454,10 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
                 <numerusform>%n Vorschlag; Interessen: %1; auf unbekannten Bildern trennt das Geschmacksmodell Behaltenes von anderem in %2% der Fälle</numerusform>
                 <numerusform>%n Vorschläge; Interessen: %1; auf unbekannten Bildern trennt das Geschmacksmodell Behaltenes von anderem in %2% der Fälle</numerusform>
             </translation>
+        </message>
+        <message>
+            <source>First the picture you clicked, then the most alike; every fifth is of the same kind but further away</source>
+            <translation>Zuerst das angeklickte Bild, dann die ähnlichsten; jedes fünfte ist von derselben Art, aber weiter entfernt</translation>
         </message>
         <message numerus="yes">
             <source>%n picture(s) with this tag; “Look on the sites” finds more</source>

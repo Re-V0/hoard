@@ -446,10 +446,6 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Bib
             </translation>
         </message>
         <message>
-            <source>First the picture you clicked, then the most alike</source>
-            <translation>Pierwszy jest kliknięty obraz, dalej od najbardziej podobnych</translation>
-        </message>
-        <message>
             <source>The pictures that fit the description best come first</source>
             <translation>Najpierw obrazy najlepiej pasujące do opisu</translation>
         </message>
@@ -540,6 +536,10 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Bib
         <message>
             <source>python3 could not be started: %1</source>
             <translation>Nie można uruchomić python3: %1</translation>
+        </message>
+        <message>
+            <source>First the picture you clicked, then the most alike; every fifth is of the same kind but further away</source>
+            <translation>Pierwszy jest kliknięty obraz, dalej najbardziej podobne; co piąty jest z tej samej kategorii, ale dalszy</translation>
         </message>
         <message>
             <source>Searching by description needs the CLIP add-on (☰ → CLIP add-on).</source>

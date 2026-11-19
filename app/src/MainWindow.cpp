@@ -33,6 +33,7 @@
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QRandomGenerator>
 #include <QScrollBar>
 #include <QStatusBar>
 #include <QTimer>
@@ -47,6 +48,7 @@ namespace {
 
 constexpr int kSimilarCount = 120;
 constexpr int kSearchCount = 200;
+constexpr int kExploreEvery = 5;
 constexpr int kUndoMs = 8000;
 constexpr int kTagsInMenu = 20;
 constexpr int kRelatedInMenu = 8;
@@ -90,7 +92,8 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
       m_moreButton(new QPushButton(m_pager)),
       m_pageLabel(new QLabel(m_pager)),
       m_log(new QPlainTextEdit(this)),
-      m_searchBox(new QLineEdit(this))
+      m_searchBox(new QLineEdit(this)),
+      m_feedSeed(QRandomGenerator::global()->generate())
 {
     setWindowTitle(QStringLiteral("HOARD"));
     setWindowIcon(QIcon::fromTheme(QString::fromLatin1(Library::kAppId),
@@ -548,6 +551,7 @@ void MainWindow::display(const View &view, bool remember)
         input.duplicates = Library::clipEnabled() ? &m_store.clipVectors() : nullptr;
         input.taste = &m_store.taste();
         input.interests = &m_store.interests();
+        input.seed = m_feedSeed;
         input.blacklist = m_blacklist;
         const QVector<Ranker::FeedItem> feed = Ranker::feed(input);
         for (const Ranker::FeedItem &item : feed)
@@ -578,13 +582,20 @@ void MainWindow::display(const View &view, bool remember)
         items.append(view.pin);
         // What it looks like, with the CLIP add-on; else what its tags say.
         const bool byLook = pin.clipRow >= 0 && Library::clipEnabled();
-        const QVector<int> rows = byLook ? Ranker::similar(m_store.clipVectors(), pin.clipRow, kSimilarCount)
-                                         : Ranker::similar(m_store.vectors(), pin.vectorRow, kSimilarCount);
+        const QVector<int> rows = byLook ? Ranker::similar(m_store.clipVectors(), pin.clipRow, kSimilarCount, view.seed)
+                                         : Ranker::similar(m_store.vectors(), pin.vectorRow, kSimilarCount, view.seed);
+        QVector<int> near;
         for (const int row : rows) {
             const int index = byLook ? m_store.pinOfClipRow(row) : m_store.pinOfRow(row);
             if (index >= 0 && pins.at(index).verdict >= 0 && !Ranker::isBlacklisted(pins.at(index), m_blacklist))
-                items.append(index);
+                near.append(index);
         }
+        // Every fifth place: a picture further away that shares at least a
+        // quarter of this one's generic tags - the same kind of picture, not
+        // more of the very same.
+        const QVector<int> broader = Ranker::explore(pins, view.pin, near, Ranker::genericTags(pins), m_blacklist,
+                                                     int(near.size() / (kExploreEvery - 1)), view.seed);
+        items += Ranker::interleave(near, broader, kExploreEvery);
         m_title->setText(tr("Like: %1").arg(describe(pin)));
         break;
     }
@@ -671,7 +682,8 @@ void MainWindow::showPage(int page)
         statusBar()->showMessage(tr("%n liked", nullptr, total));
         break;
     case Mode::Similar:
-        statusBar()->showMessage(tr("First the picture you clicked, then the most alike"));
+        statusBar()->showMessage(tr("First the picture you clicked, then the most alike; every fifth is of the same "
+                                    "kind but further away"));
         break;
     case Mode::Search:
         statusBar()->showMessage(tr("The pictures that fit the description best come first"));
@@ -706,7 +718,7 @@ void MainWindow::showSimilar(int pinIndex)
         statusBar()->showMessage(tr("This picture has no vector yet - “Find new” makes it."));
         return;
     }
-    display({Mode::Similar, pinIndex, 0, {}}, true);
+    display({Mode::Similar, pinIndex, 0, {}, QRandomGenerator::global()->generate()}, true);
 }
 
 void MainWindow::searchByDescription(const QString &input)
@@ -843,12 +855,14 @@ void MainWindow::goBack()
 
 void MainWindow::refresh()
 {
+    // A new draw for the feed: "Refresh" means a new order.
+    m_feedSeed = QRandomGenerator::global()->generate();
     const qint64 similarId = m_view.mode == Mode::Similar ? m_store.pins().at(m_view.pin).id : 0;
     // Pin indices change with the reload: the history would point elsewhere.
     m_store.reload();
     m_history.clear();
     m_blacklist = Ranker::loadBlacklist(Library::ownBlacklist());
-    View view{m_view.mode, -1, 0, m_view.query};
+    View view{m_view.mode, -1, 0, m_view.query, m_view.seed};
     if (view.mode == Mode::Similar) {
         view.pin = m_store.indexOfId(similarId);
         if (view.pin < 0 || (m_store.pins().at(view.pin).vectorRow < 0 && m_store.pins().at(view.pin).clipRow < 0))
@@ -962,7 +976,8 @@ void MainWindow::undo()
     const QVector<View> history = m_history;
     const qint64 similarId = m_view.mode == Mode::Similar ? m_store.pins().at(m_view.pin).id : 0;
     m_store.reload();
-    View view{m_view.mode, m_view.mode == Mode::Similar ? m_store.indexOfId(similarId) : -1, page, m_view.query};
+    View view{m_view.mode, m_view.mode == Mode::Similar ? m_store.indexOfId(similarId) : -1, page, m_view.query,
+              m_view.seed};
     if (view.mode == Mode::Similar && view.pin < 0)
         view = {Mode::Feed, -1, 0, {}};
     display(view, false);
