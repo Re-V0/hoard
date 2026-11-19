@@ -62,9 +62,11 @@ class QuickGELU(nn.Module):
 
 
 class ResidualAttentionBlock(nn.Module):
-    def __init__(self, width: int, heads: int):
+    def __init__(self, width: int, heads: int, attn_mask: torch.Tensor | None = None):
         super().__init__()
         self.attn = nn.MultiheadAttention(width, heads)
+        # The text half's tokens see only those before them; images see all.
+        self.attn_mask = attn_mask
         self.ln_1 = nn.LayerNorm(width)
         self.mlp = nn.Sequential(OrderedDict([
             ("c_fc", nn.Linear(width, width * 4)),
@@ -75,14 +77,15 @@ class ResidualAttentionBlock(nn.Module):
 
     def forward(self, x):
         y = self.ln_1(x)
-        x = x + self.attn(y, y, y, need_weights=False)[0]
+        mask = None if self.attn_mask is None else self.attn_mask.to(dtype=x.dtype)
+        x = x + self.attn(y, y, y, need_weights=False, attn_mask=mask)[0]
         return x + self.mlp(self.ln_2(x))
 
 
 class Transformer(nn.Module):
-    def __init__(self, width: int, layers: int, heads: int):
+    def __init__(self, width: int, layers: int, heads: int, attn_mask: torch.Tensor | None = None):
         super().__init__()
-        self.resblocks = nn.Sequential(*[ResidualAttentionBlock(width, heads) for _ in range(layers)])
+        self.resblocks = nn.Sequential(*[ResidualAttentionBlock(width, heads, attn_mask) for _ in range(layers)])
 
     def forward(self, x):
         return self.resblocks(x)

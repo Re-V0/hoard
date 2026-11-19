@@ -25,8 +25,11 @@ def now() -> str:
 def connect(path: Path | None = None) -> sqlite3.Connection:
     path = Path(path) if path else paths.database_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(path)
+    # The window reads and writes the same file: wait for it rather than
+    # fail, and let it read while this writes (WAL).
+    db = sqlite3.connect(path, timeout=30)
     db.row_factory = sqlite3.Row
+    db.execute("PRAGMA journal_mode = WAL")
     db.executescript(paths.SCHEMA.read_text(encoding="utf-8"))
     migrate(db)
     return db

@@ -75,6 +75,8 @@ bool PinStore::open(const QString &path)
     QDir().mkpath(QFileInfo(path).absolutePath());
     m_db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connection);
     m_db.setDatabaseName(path);
+    // The Python half writes to the same file: wait for it, do not fail.
+    m_db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=15000"));
     if (!m_db.open()) {
         m_error = m_db.lastError().text();
         return false;

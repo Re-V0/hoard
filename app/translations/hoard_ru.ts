@@ -2,6 +2,53 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="ru" sourcelanguage="en">
     <context>
+        <name>BlacklistDialog</name>
+        <message>
+            <source>Blacklist</source>
+            <translation>Чёрный список</translation>
+        </message>
+        <message>
+            <source>Pictures with any of these tags are not suggested and not shown. The tags apply to every site, both when HOARD looks for pictures and on the board.</source>
+            <translation>Изображения с любым из этих тегов не предлагаются и не показываются. Теги действуют на всех сайтах — и при поиске HOARD, и на доске.</translation>
+        </message>
+        <message>
+            <source>HOARD's own</source>
+            <translation>Собственные HOARD</translation>
+        </message>
+        <message>
+            <source>tags, separated by spaces or new lines</source>
+            <translation>теги через пробел или с новой строки</translation>
+        </message>
+        <message>
+            <source>From B.LAIR_QT</source>
+            <translation>Из B.LAIR_QT</translation>
+        </message>
+        <message>
+            <source>Where</source>
+            <translation>Где</translation>
+        </message>
+        <message>
+            <source>Tags</source>
+            <translation>Теги</translation>
+        </message>
+        <message>
+            <source>Every site</source>
+            <translation>Все сайты</translation>
+        </message>
+        <message>
+            <source>—</source>
+            <translation>—</translation>
+        </message>
+        <message>
+            <source>B.LAIR_QT has no blacklist</source>
+            <translation>В B.LAIR_QT нет чёрного списка</translation>
+        </message>
+        <message>
+            <source>These are read from B.LAIR_QT's settings; change them there (Settings → Search → Tag blacklist).</source>
+            <translation>Они читаются из настроек B.LAIR_QT; изменить их можно там (Настройки → Поиск → Чёрный список тегов).</translation>
+        </message>
+    </context>
+    <context>
         <name>LibraryDialog</name>
         <message>
             <source>B.LAIR_QT's library</source>
@@ -95,6 +142,14 @@
             <translation>Новый порядок предложений (F5)</translation>
         </message>
         <message>
+            <source>Describe a picture…</source>
+            <translation>Опишите изображение…</translation>
+        </message>
+        <message>
+            <source>Finds the pictures that fit a description, among your library and the suggestions. CLIP understands English best: “a girl reading in the rain”. (Ctrl+F)</source>
+            <translation>Находит изображения, подходящие под описание, в вашей библиотеке и предложениях. CLIP лучше всего понимает английский: «a girl reading in the rain». (Ctrl+F)</translation>
+        </message>
+        <message>
             <source>‹ Previous</source>
             <translation>‹ Предыдущая</translation>
         </message>
@@ -143,6 +198,14 @@ Point to a folder of pictures you like: HOARD will learn your taste from them. T
             <translation>&lt;p&gt;Загрузить сейчас 338 МБ в %1?&lt;/p&gt;</translation>
         </message>
         <message>
+            <source>Download CLIP's vocabulary?</source>
+            <translation>Загрузить словарь CLIP?</translation>
+        </message>
+        <message>
+            <source>Reading a description needs CLIP's tokenizer vocabulary: 1.3 MB from OpenAI's repository on GitHub, under the MIT licence, checked against its known checksum and kept in %1. Download it now?</source>
+            <translation>Для чтения описания нужен словарь токенизатора CLIP: 1,3 МБ из репозитория OpenAI на GitHub, по лицензии MIT, с проверкой по известной контрольной сумме, хранится в %1. Загрузить сейчас?</translation>
+        </message>
+        <message>
             <source>Cannot open the database %1: %2</source>
             <translation>Не удаётся открыть базу %1: %2</translation>
         </message>
@@ -161,6 +224,10 @@ Point to a folder of pictures you like: HOARD will learn your taste from them. T
         <message>
             <source>Sites…</source>
             <translation>Сайты…</translation>
+        </message>
+        <message>
+            <source>Blacklist…</source>
+            <translation>Чёрный список…</translation>
         </message>
         <message>
             <source>Folder for saved pictures…</source>
@@ -210,6 +277,14 @@ Point to a folder of pictures you like: HOARD will learn your taste from them. T
             <source>Suggestions from: %1</source>
             <translation>Предложения с: %1</translation>
         </message>
+        <message numerus="yes">
+            <source>Blacklist saved: %n tag(s) of HOARD's own</source>
+            <translation>
+                <numerusform>Чёрный список сохранён: %n собственный тег HOARD</numerusform>
+                <numerusform>Чёрный список сохранён: %n собственных тега HOARD</numerusform>
+                <numerusform>Чёрный список сохранён: %n собственных тегов HOARD</numerusform>
+            </translation>
+        </message>
         <message>
             <source>Folder for saved pictures</source>
             <translation>Папка для сохранённых изображений</translation>
@@ -255,6 +330,14 @@ HOARD берёт изображения из библиотеки B.LAIR_QT и �
             <translation>Похожие на: %1</translation>
         </message>
         <message>
+            <source>“%1”</source>
+            <translation>«%1»</translation>
+        </message>
+        <message>
+            <source>No picture has a vector yet - “Find new” makes them.</source>
+            <translation>Ни у одного изображения ещё нет вектора — их вычислит «Найти новые».</translation>
+        </message>
+        <message>
             <source>Page %1 of %2</source>
             <translation>Страница %1 из %2</translation>
         </message>
@@ -295,8 +378,40 @@ HOARD берёт изображения из библиотеки B.LAIR_QT и �
             <translation>Сначала выбранное изображение, затем самые похожие</translation>
         </message>
         <message>
+            <source>The pictures that fit the description best come first</source>
+            <translation>Сначала изображения, лучше всего подходящие под описание</translation>
+        </message>
+        <message>
             <source>This picture has no vector yet - “Find new” makes it.</source>
             <translation>У этого изображения ещё нет вектора — его вычислит «Найти новые».</translation>
+        </message>
+        <message>
+            <source>Searching needs the CLIP model - “Find new” downloads it.</source>
+            <translation>Для поиска нужна модель CLIP — её загрузит «Найти новые».</translation>
+        </message>
+        <message>
+            <source>Reading the description…</source>
+            <translation>Чтение описания…</translation>
+        </message>
+        <message>
+            <source>Could not read the description - details in the ML log.</source>
+            <translation>Не удалось прочитать описание — подробности в журнале ML.</translation>
+        </message>
+        <message>
+            <source>Without CLIP's vocabulary a description cannot be read.</source>
+            <translation>Без словаря CLIP описание не прочитать.</translation>
+        </message>
+        <message>
+            <source>Downloading CLIP's vocabulary…</source>
+            <translation>Загрузка словаря CLIP…</translation>
+        </message>
+        <message>
+            <source>Could not download CLIP's vocabulary - details in the ML log.</source>
+            <translation>Не удалось загрузить словарь CLIP — подробности в журнале ML.</translation>
+        </message>
+        <message>
+            <source>The description does not fit the pictures' vectors.</source>
+            <translation>Описание не подходит к векторам изображений.</translation>
         </message>
         <message>
             <source>Could not save it: %1</source>

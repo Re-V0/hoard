@@ -31,7 +31,7 @@ from . import sources as sites
 
 SITE = "Danbooru"
 BASE = "https://danbooru.donmai.us"
-USER_AGENT = "hoard/0.2 (personal prototype)"
+USER_AGENT = "hoard/0.3 (personal prototype)"
 SKIPPED_EXTENSIONS = {"mp4", "webm", "zip", "swf", "mkv", "mov"}
 PREVIEW_SIZE = 360
 # How deep one search goes when the first pages hold nothing new.
@@ -207,7 +207,8 @@ def fetch_candidates(db, queries: int, per_query: int, ratings: set[str], blackl
                         added += 1
                         new += 1
                         known.add(post.id)
-                db.commit()
+                    # At once: no write lock is held while the next picture downloads.
+                    db.commit()
                 if new >= per_query // 2 or len(posts) < per_query:
                     break
             log(f"  {tag}: {found} found, {new} new")

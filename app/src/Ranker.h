@@ -9,9 +9,13 @@
 
 #include "Pin.h"
 
+#include <QHash>
 #include <QSet>
+#include <QStringList>
 #include <QString>
 #include <QVector>
+
+#include <vector>
 
 // The arithmetic behind the board. No Qt widgets, no database: everything
 // here works on plain vectors and is tested on its own.
@@ -22,6 +26,20 @@ float dot(const float *a, const float *b, int dim);
 
 // The k rows most similar to `row`, most similar first, `row` left out.
 QVector<int> similar(const Matrix &vectors, int row, int k);
+// The k rows closest to a vector of the same space (a description's).
+QVector<int> nearest(const Matrix &vectors, const std::vector<float> &query, int k);
+
+// Tags that keep a picture off the board: everywhere, and per site.
+struct Blacklist {
+    QSet<QString> global;
+    QHash<QString, QSet<QString>> perSource;
+
+    Blacklist() = default;
+    // A plain set is a blacklist for every site.
+    Blacklist(const QSet<QString> &tags) : global(tags) {}
+    bool isEmpty() const { return global.isEmpty() && perSource.isEmpty(); }
+    QSet<QString> forSource(const QString &source) const { return global + perSource.value(source); }
+};
 
 struct FeedItem {
     int pin = 0;          // index into the pins
@@ -35,7 +53,7 @@ struct FeedInput {
     const Matrix *vectors = nullptr;
     const Taste *taste = nullptr;
     const Matrix *interests = nullptr;
-    QSet<QString> blacklist;
+    Blacklist blacklist;
     // A candidate this close to something already kept is the same picture
     // (another site, another size) and is left out.
     float duplicateThreshold = 0.95f;
@@ -53,7 +71,10 @@ QVector<FeedItem> feed(const FeedInput &input);
 // The blacklist as B.LAIR_QT keeps it (global plus per source), read from
 // its settings file. Empty when there is none.
 QSet<QString> blairqtBlacklist(const QString &source, const QString &settingsPath = {});
+// All of B.LAIR_QT's blacklist - global and every site's - plus `extra`
+// tags for every site (HOARD's own).
+Blacklist loadBlacklist(const QStringList &extra = {}, const QString &settingsPath = {});
 
-bool isBlacklisted(const Pin &pin, const QSet<QString> &blacklist);
+bool isBlacklisted(const Pin &pin, const Blacklist &blacklist);
 
 } // namespace Ranker

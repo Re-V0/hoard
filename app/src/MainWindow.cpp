@@ -25,6 +25,7 @@
 #include <QIcon>
 #include <QImageReader>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
@@ -44,6 +45,7 @@
 namespace {
 
 constexpr int kSimilarCount = 120;
+constexpr int kSearchCount = 200;
 constexpr int kUndoMs = 8000;
 constexpr int kTagsInMenu = 60;
 
@@ -66,7 +68,8 @@ QString modelNotice()
 bool keepsTheView(const QStringList &arguments)
 {
     const QString command = arguments.value(0);
-    return command == QLatin1String("save") || command == QLatin1String("original");
+    return command == QLatin1String("save") || command == QLatin1String("original")
+        || command == QLatin1String("describe") || command == QLatin1String("fetch-vocab");
 }
 
 } // namespace
@@ -84,7 +87,8 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
       m_nextButton(new QPushButton(m_pager)),
       m_moreButton(new QPushButton(m_pager)),
       m_pageLabel(new QLabel(m_pager)),
-      m_log(new QPlainTextEdit(this))
+      m_log(new QPlainTextEdit(this)),
+      m_searchBox(new QLineEdit(this))
 {
     setWindowTitle(QStringLiteral("HOARD"));
     setWindowIcon(QIcon::fromTheme(QString::fromLatin1(Library::kAppId),
@@ -115,6 +119,23 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
     QAction *refreshAction = toolbar->addAction(tr("Refresh"), this, &MainWindow::refresh);
     refreshAction->setShortcut(QKeySequence::Refresh);
     refreshAction->setToolTip(tr("A new order of suggestions (F5)"));
+    toolbar->addSeparator();
+    m_searchBox->setObjectName(QStringLiteral("searchBox"));
+    m_searchBox->setPlaceholderText(tr("Describe a picture…"));
+    m_searchBox->setToolTip(tr("Finds the pictures that fit a description, among your library and the suggestions. "
+                               "CLIP understands English best: “a girl reading in the rain”. (Ctrl+F)"));
+    m_searchBox->setClearButtonEnabled(true);
+    m_searchBox->setMinimumWidth(260);
+    m_searchBox->setMaximumWidth(420);
+    toolbar->addWidget(m_searchBox);
+    connect(m_searchBox, &QLineEdit::returnPressed, this, [this]() { searchByDescription(m_searchBox->text()); });
+    auto *focusSearch = new QAction(this);
+    focusSearch->setShortcut(QKeySequence::Find);
+    connect(focusSearch, &QAction::triggered, m_searchBox, [this]() {
+        m_searchBox->setFocus();
+        m_searchBox->selectAll();
+    });
+    addAction(focusSearch);
 
     // The board, and under it the pages.
     auto *central = new QWidget(this);
@@ -197,6 +218,13 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
         box.setDefaultButton(QMessageBox::Yes);
         return box.exec() == QMessageBox::Yes;
     };
+    askToDownloadVocabulary = [this]() {
+        return QMessageBox::question(this, tr("Download CLIP's vocabulary?"),
+                   tr("Reading a description needs CLIP's tokenizer vocabulary: 1.3 MB from OpenAI's repository "
+                      "on GitHub, under the MIT licence, checked against its known checksum and kept in %1. "
+                      "Download it now?").arg(QDir::toNativeSeparators(Library::cacheDirectory())))
+            == QMessageBox::Yes;
+    };
 
     connect(m_board, &MasonryView::pinActivated, this, &MainWindow::showSimilar);
     connect(m_board, &MasonryView::pinAction, this, &MainWindow::act);
@@ -206,7 +234,7 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
         statusBar()->showMessage(tr("Cannot open the database %1: %2").arg(databasePath, m_store.lastError()));
         return;
     }
-    m_blacklist = Ranker::blairqtBlacklist(QStringLiteral("Danbooru"));
+    m_blacklist = Ranker::loadBlacklist(Library::ownBlacklist());
     showFeed();
     // Once the window is up: the library for the first time, or what
     // changed in it since.
@@ -225,6 +253,7 @@ void MainWindow::buildMenu(QToolButton *button)
     menu->addAction(tr("Synchronise with the library"), this, &MainWindow::synchronize);
     menu->addAction(tr("Library…"), this, &MainWindow::editLibrary);
     menu->addAction(tr("Sites…"), this, &MainWindow::editSites);
+    menu->addAction(tr("Blacklist…"), this, &MainWindow::editBlacklist);
     menu->addAction(tr("Folder for saved pictures…"), this, &MainWindow::chooseSaveFolder);
     QAction *saveToBlairqt = menu->addAction(tr("Save into B.LAIR_QT's download folder"), this, [this]() {
         Library::setSaveFolder({});
@@ -348,6 +377,17 @@ void MainWindow::editSites()
         : tr("Suggestions from: %1").arg(dialog.chosen().join(QStringLiteral(", "))));
 }
 
+void MainWindow::editBlacklist()
+{
+    BlacklistDialog dialog(this);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    Library::setOwnBlacklist(dialog.ownTags());
+    // What the new tags block leaves the board now.
+    refresh();
+    statusBar()->showMessage(tr("Blacklist saved: %n tag(s) of HOARD's own", nullptr, int(Library::ownBlacklist().size())));
+}
+
 void MainWindow::chooseSaveFolder()
 {
     const QString folder = QFileDialog::getExistingDirectory(this, tr("Folder for saved pictures"), Library::saveFolder());
@@ -411,7 +451,7 @@ int MainWindow::pageCount() const
 
 void MainWindow::display(const View &view, bool remember)
 {
-    if (remember && (m_view.mode != view.mode || m_view.pin != view.pin))
+    if (remember && (m_view.mode != view.mode || m_view.pin != view.pin || m_view.query != view.query))
         m_history.append(m_view);
     m_view = view;
     m_backButton->setEnabled(!m_history.isEmpty());
@@ -462,6 +502,17 @@ void MainWindow::display(const View &view, bool remember)
         m_title->setText(tr("Like: %1").arg(describe(pin)));
         break;
     }
+    case Mode::Search: {
+        const QVector<int> rows = Ranker::nearest(m_store.vectors(), m_descriptions.value(view.query), kSearchCount);
+        for (const int row : rows) {
+            const int index = m_store.pinOfRow(row);
+            if (index >= 0 && pins.at(index).verdict >= 0 && !Ranker::isBlacklisted(pins.at(index), m_blacklist))
+                items.append(index);
+        }
+        m_title->setText(tr("“%1”").arg(view.query));
+        m_emptyText = tr("No picture has a vector yet - “Find new” makes them.");
+        break;
+    }
     }
     m_allItems = items;
     showPage(view.page);
@@ -501,6 +552,9 @@ void MainWindow::showPage(int page)
     case Mode::Similar:
         statusBar()->showMessage(tr("First the picture you clicked, then the most alike"));
         break;
+    case Mode::Search:
+        statusBar()->showMessage(tr("The pictures that fit the description best come first"));
+        break;
     }
 }
 
@@ -516,9 +570,9 @@ void MainWindow::previousPage()
         showPage(m_view.page - 1);
 }
 
-void MainWindow::showFeed() { display({Mode::Feed, -1, 0}, true); }
-void MainWindow::showLibrary() { display({Mode::Library, -1, 0}, true); }
-void MainWindow::showLiked() { display({Mode::Liked, -1, 0}, true); }
+void MainWindow::showFeed() { display({Mode::Feed, -1, 0, {}}, true); }
+void MainWindow::showLibrary() { display({Mode::Library, -1, 0, {}}, true); }
+void MainWindow::showLiked() { display({Mode::Liked, -1, 0, {}}, true); }
 
 void MainWindow::showSimilar(int pinIndex)
 {
@@ -528,7 +582,62 @@ void MainWindow::showSimilar(int pinIndex)
         statusBar()->showMessage(tr("This picture has no vector yet - “Find new” makes it."));
         return;
     }
-    display({Mode::Similar, pinIndex, 0}, true);
+    display({Mode::Similar, pinIndex, 0, {}}, true);
+}
+
+void MainWindow::searchByDescription(const QString &input)
+{
+    const QString text = input.simplified();
+    if (text.isEmpty())
+        return;
+    if (m_descriptions.contains(text)) {
+        display({Mode::Search, -1, 0, text}, true);
+        return;
+    }
+    if (!QFileInfo(Library::modelFile()).isFile()) {
+        statusBar()->showMessage(tr("Searching needs the CLIP model - “Find new” downloads it."));
+        return;
+    }
+    const auto describeIt = [this, text]() {
+        statusBar()->showMessage(tr("Reading the description…"));
+        runJob({{QStringLiteral("describe"), text}, [this, text](bool ok, const QString &output) {
+                    const qsizetype at = output.lastIndexOf(QLatin1String("vector: "));
+                    if (!ok || at < 0) {
+                        statusBar()->showMessage(tr("Could not read the description - details in the ML log."), 5000);
+                        return;
+                    }
+                    std::vector<float> vector;
+                    for (const QString &number : output.mid(at + 8).section(QLatin1Char('\n'), 0, 0)
+                                                     .split(QLatin1Char(' '), Qt::SkipEmptyParts))
+                        vector.push_back(number.toFloat());
+                    showDescription(text, vector);
+                }});
+    };
+    if (QFileInfo(Library::vocabFile()).isFile()) {
+        describeIt();
+        return;
+    }
+    if (!askToDownloadVocabulary || !askToDownloadVocabulary()) {
+        statusBar()->showMessage(tr("Without CLIP's vocabulary a description cannot be read."));
+        return;
+    }
+    statusBar()->showMessage(tr("Downloading CLIP's vocabulary…"));
+    runJob({{QStringLiteral("fetch-vocab")}, [this, describeIt](bool ok, const QString &) {
+                if (ok)
+                    describeIt();
+                else
+                    statusBar()->showMessage(tr("Could not download CLIP's vocabulary - details in the ML log."), 5000);
+            }});
+}
+
+void MainWindow::showDescription(const QString &text, const std::vector<float> &vector)
+{
+    if (int(vector.size()) != m_store.vectors().dim && m_store.vectors().dim > 0) {
+        statusBar()->showMessage(tr("The description does not fit the pictures' vectors."), 5000);
+        return;
+    }
+    m_descriptions.insert(text, vector);
+    display({Mode::Search, -1, 0, text}, true);
 }
 
 void MainWindow::goBack()
@@ -545,12 +654,12 @@ void MainWindow::refresh()
     // Pin indices change with the reload: the history would point elsewhere.
     m_store.reload();
     m_history.clear();
-    m_blacklist = Ranker::blairqtBlacklist(QStringLiteral("Danbooru"));
-    View view{m_view.mode, -1, 0};
+    m_blacklist = Ranker::loadBlacklist(Library::ownBlacklist());
+    View view{m_view.mode, -1, 0, m_view.query};
     if (view.mode == Mode::Similar) {
         view.pin = m_store.indexOfId(similarId);
         if (view.pin < 0 || m_store.pins().at(view.pin).vectorRow < 0)
-            view = {Mode::Feed, -1, 0};
+            view = {Mode::Feed, -1, 0, {}};
     }
     display(view, false);
 }
@@ -582,7 +691,7 @@ void MainWindow::reload()
     if (m_view.mode == Mode::Similar) {
         m_view.pin = indexOf.value(similarId, -1);
         if (m_view.pin < 0) {
-            display({Mode::Feed, -1, 0}, false);
+            display({Mode::Feed, -1, 0, {}}, false);
             return;
         }
     }
@@ -660,9 +769,9 @@ void MainWindow::undo()
     const QVector<View> history = m_history;
     const qint64 similarId = m_view.mode == Mode::Similar ? m_store.pins().at(m_view.pin).id : 0;
     m_store.reload();
-    View view{m_view.mode, m_view.mode == Mode::Similar ? m_store.indexOfId(similarId) : -1, page};
+    View view{m_view.mode, m_view.mode == Mode::Similar ? m_store.indexOfId(similarId) : -1, page, m_view.query};
     if (view.mode == Mode::Similar && view.pin < 0)
-        view = {Mode::Feed, -1, 0};
+        view = {Mode::Feed, -1, 0, {}};
     display(view, false);
     m_history = view.mode == m_view.mode ? history : QVector<View>();
     m_backButton->setEnabled(!m_history.isEmpty());

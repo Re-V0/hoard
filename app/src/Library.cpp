@@ -34,6 +34,7 @@ const QString kSaveFolderKey = QStringLiteral("library/saveFolder");
 const QString kSuggestFromKey = QStringLiteral("sites/suggestFrom");
 const QString kThemeKey = QStringLiteral("theme");
 const QString kLanguageKey = QStringLiteral("language");
+const QString kBlacklistKey = QStringLiteral("blacklist/tags");
 
 QSettings settings()
 {
@@ -419,7 +420,32 @@ QStringList fetchCommand()
     QStringList command{QStringLiteral("fetch")};
     for (const QString &name : suggestFrom())
         command << QStringLiteral("--source") << name;
+    for (const QString &tag : ownBlacklist())
+        command << QStringLiteral("--block") << tag;
     return command;
+}
+
+// --- blacklist ---------------------------------------------------------------
+
+QStringList ownBlacklist()
+{
+    return settings().value(kBlacklistKey).toStringList();
+}
+
+void setOwnBlacklist(const QStringList &tags)
+{
+    QStringList clean;
+    for (const QString &tag : tags) {
+        const QString t = tag.trimmed().toLower();
+        if (!t.isEmpty() && !clean.contains(t))
+            clean.append(t);
+    }
+    store(kBlacklistKey, clean);
+}
+
+QString vocabFile()
+{
+    return cacheDirectory() + QStringLiteral("/models/bpe_simple_vocab_16e6.txt.gz");
 }
 
 // --- theme -------------------------------------------------------------------

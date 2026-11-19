@@ -37,6 +37,18 @@ of the suggestions **Find more** looks for new ones. Saving or copying
 leaves the board as it is - a saved picture stays in its place, marked
 "yours" - until **Refresh** (`F5`) or another view works it out again.
 
+**Describe a picture** (`Ctrl+F`) finds the pictures that fit a description
+among the library and the suggestions: CLIP's text half turns the words
+into the same kind of vector as the pictures. It understands English best
+("a girl reading in the rain"). The first search asks to download CLIP's
+tokenizer vocabulary (1.3 MB, MIT, checked against git's checksum of it
+at a fixed commit); the text half's weights are in the model file already.
+
+**The blacklist** (☰ → Blacklist) is B.LAIR_QT's - every site's tags and
+each site's own, shown as they are and changed in B.LAIR_QT - plus HOARD's
+own tags. Both keep pictures out when HOARD looks for them and off the
+board, on every site.
+
 Under ☰: the library and the sites (below), the theme - the system's,
 B.LAIR_QT's own, or one of B.LAIR_QT's twenty - and the language: English,
 Polish, German, Danish or Russian, as the system, as B.LAIR_QT, or chosen.
@@ -100,6 +112,7 @@ python3 -m hoard_ml import-library     # B.LAIR_QT's library, read only
 python3 -m hoard_ml fetch-model        # CLIP ViT-B/32, 338 MB, once
 python3 -m hoard_ml fetch --source Danbooru --source Safebooru
 python3 -m hoard_ml sources            # the sites it knows
+python3 -m hoard_ml describe "a cat" --top 5   # search by words
 python3 -m hoard_ml embed
 python3 -m hoard_ml train
 python3 -m hoard_ml save ID --folder DIR   # an original into the library

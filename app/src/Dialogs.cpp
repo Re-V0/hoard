@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Dialogs.h"
+#include "Ranker.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -21,6 +22,8 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QRegularExpression>
 #include <QPushButton>
 #include <QTreeWidget>
 #include <QUrl>
@@ -259,4 +262,65 @@ void SitesDialog::removeSite()
         return;
     Library::removeSite(item->data(0, Qt::UserRole).toString());
     fill();
+}
+
+// --- blacklist ---------------------------------------------------------------
+
+BlacklistDialog::BlacklistDialog(QWidget *parent)
+    : QDialog(parent),
+      m_own(new QPlainTextEdit(this))
+{
+    setWindowTitle(tr("Blacklist"));
+    resize(560, 560);
+    auto *layout = new QVBoxLayout(this);
+    auto *intro = new QLabel(tr("Pictures with any of these tags are not suggested and not shown. "
+                                "The tags apply to every site, both when HOARD looks for pictures and on the board."),
+                             this);
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+
+    auto *ownBox = new QGroupBox(tr("HOARD's own"), this);
+    auto *ownLayout = new QVBoxLayout(ownBox);
+    m_own->setPlaceholderText(tr("tags, separated by spaces or new lines"));
+    m_own->setPlainText(Library::ownBlacklist().join(QLatin1Char('\n')));
+    ownLayout->addWidget(m_own);
+    layout->addWidget(ownBox, 1);
+
+    auto *blairqtBox = new QGroupBox(tr("From B.LAIR_QT"), this);
+    auto *blairqtLayout = new QVBoxLayout(blairqtBox);
+    const Ranker::Blacklist blairqt = Ranker::loadBlacklist();
+    auto *list = new QTreeWidget(blairqtBox);
+    list->setHeaderLabels({tr("Where"), tr("Tags")});
+    list->setRootIsDecorated(false);
+    list->header()->setSectionResizeMode(1, QHeaderView::Stretch);
+    auto sorted = [](const QSet<QString> &tags) {
+        QStringList values(tags.cbegin(), tags.cend());
+        values.sort();
+        return values.join(QStringLiteral(", "));
+    };
+    if (!blairqt.global.isEmpty())
+        new QTreeWidgetItem(list, {tr("Every site"), sorted(blairqt.global)});
+    QStringList sites = blairqt.perSource.keys();
+    sites.sort();
+    for (const QString &site : sites)
+        new QTreeWidgetItem(list, {site, sorted(blairqt.perSource.value(site))});
+    if (list->topLevelItemCount() == 0)
+        new QTreeWidgetItem(list, {tr("—"), tr("B.LAIR_QT has no blacklist")});
+    blairqtLayout->addWidget(list);
+    auto *note = new QLabel(tr("These are read from B.LAIR_QT's settings; change them there (Settings → Search → Tag blacklist)."),
+                            blairqtBox);
+    note->setWordWrap(true);
+    blairqtLayout->addWidget(note);
+    layout->addWidget(blairqtBox, 1);
+
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    layout->addWidget(buttons);
+}
+
+QStringList BlacklistDialog::ownTags() const
+{
+    static const QRegularExpression separators(QStringLiteral("[\\s,]+"));
+    return m_own->toPlainText().split(separators, Qt::SkipEmptyParts);
 }

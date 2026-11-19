@@ -2,6 +2,53 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="da" sourcelanguage="en">
     <context>
+        <name>BlacklistDialog</name>
+        <message>
+            <source>Blacklist</source>
+            <translation>Sortliste</translation>
+        </message>
+        <message>
+            <source>Pictures with any of these tags are not suggested and not shown. The tags apply to every site, both when HOARD looks for pictures and on the board.</source>
+            <translation>Billeder med et af disse tags bliver hverken foreslået eller vist. Tags gælder for alle sider, både når HOARD søger, og på tavlen.</translation>
+        </message>
+        <message>
+            <source>HOARD's own</source>
+            <translation>HOARDs egne</translation>
+        </message>
+        <message>
+            <source>tags, separated by spaces or new lines</source>
+            <translation>tags, adskilt af mellemrum eller linjer</translation>
+        </message>
+        <message>
+            <source>From B.LAIR_QT</source>
+            <translation>Fra B.LAIR_QT</translation>
+        </message>
+        <message>
+            <source>Where</source>
+            <translation>Hvor</translation>
+        </message>
+        <message>
+            <source>Tags</source>
+            <translation>Tags</translation>
+        </message>
+        <message>
+            <source>Every site</source>
+            <translation>Alle sider</translation>
+        </message>
+        <message>
+            <source>—</source>
+            <translation>—</translation>
+        </message>
+        <message>
+            <source>B.LAIR_QT has no blacklist</source>
+            <translation>B.LAIR_QT har ingen sortliste</translation>
+        </message>
+        <message>
+            <source>These are read from B.LAIR_QT's settings; change them there (Settings → Search → Tag blacklist).</source>
+            <translation>Disse læses fra B.LAIR_QTs indstillinger; ret dem der (Indstillinger → Søgning → Tag-sortliste).</translation>
+        </message>
+    </context>
+    <context>
         <name>LibraryDialog</name>
         <message>
             <source>B.LAIR_QT's library</source>
@@ -95,6 +142,14 @@
             <translation>En ny rækkefølge af forslag (F5)</translation>
         </message>
         <message>
+            <source>Describe a picture…</source>
+            <translation>Beskriv et billede…</translation>
+        </message>
+        <message>
+            <source>Finds the pictures that fit a description, among your library and the suggestions. CLIP understands English best: “a girl reading in the rain”. (Ctrl+F)</source>
+            <translation>Finder de billeder, der passer til en beskrivelse, i dit bibliotek og forslagene. CLIP forstår engelsk bedst: “a girl reading in the rain”. (Ctrl+F)</translation>
+        </message>
+        <message>
             <source>‹ Previous</source>
             <translation>‹ Forrige</translation>
         </message>
@@ -143,6 +198,14 @@ Vælg en mappe med billeder, du kan lide: HOARD lærer din smag af dem. Filerne 
             <translation>&lt;p&gt;Hent 338 MB til %1 nu?&lt;/p&gt;</translation>
         </message>
         <message>
+            <source>Download CLIP's vocabulary?</source>
+            <translation>Hente CLIPs ordforråd?</translation>
+        </message>
+        <message>
+            <source>Reading a description needs CLIP's tokenizer vocabulary: 1.3 MB from OpenAI's repository on GitHub, under the MIT licence, checked against its known checksum and kept in %1. Download it now?</source>
+            <translation>For at læse en beskrivelse skal CLIPs tokenizer-ordforråd bruges: 1,3 MB fra OpenAIs repository på GitHub, under MIT-licensen, kontrolleret mod sin kendte kontrolsum og gemt i %1. Hent det nu?</translation>
+        </message>
+        <message>
             <source>Cannot open the database %1: %2</source>
             <translation>Kan ikke åbne databasen %1: %2</translation>
         </message>
@@ -161,6 +224,10 @@ Vælg en mappe med billeder, du kan lide: HOARD lærer din smag af dem. Filerne 
         <message>
             <source>Sites…</source>
             <translation>Sider…</translation>
+        </message>
+        <message>
+            <source>Blacklist…</source>
+            <translation>Sortliste…</translation>
         </message>
         <message>
             <source>Folder for saved pictures…</source>
@@ -210,6 +277,13 @@ Vælg en mappe med billeder, du kan lide: HOARD lærer din smag af dem. Filerne 
             <source>Suggestions from: %1</source>
             <translation>Forslag fra: %1</translation>
         </message>
+        <message numerus="yes">
+            <source>Blacklist saved: %n tag(s) of HOARD's own</source>
+            <translation>
+                <numerusform>Sortliste gemt: %n af HOARDs egne tags</numerusform>
+                <numerusform>Sortliste gemt: %n af HOARDs egne tags</numerusform>
+            </translation>
+        </message>
         <message>
             <source>Folder for saved pictures</source>
             <translation>Mappe til gemte billeder</translation>
@@ -255,6 +329,14 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
             <translation>Ligner: %1</translation>
         </message>
         <message>
+            <source>“%1”</source>
+            <translation>“%1”</translation>
+        </message>
+        <message>
+            <source>No picture has a vector yet - “Find new” makes them.</source>
+            <translation>Intet billede har en vektor endnu - “Find nye” beregner dem.</translation>
+        </message>
+        <message>
             <source>Page %1 of %2</source>
             <translation>Side %1 af %2</translation>
         </message>
@@ -291,8 +373,40 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
             <translation>Først billedet, du klikkede på, så de mest lignende</translation>
         </message>
         <message>
+            <source>The pictures that fit the description best come first</source>
+            <translation>De billeder, der passer bedst, kommer først</translation>
+        </message>
+        <message>
             <source>This picture has no vector yet - “Find new” makes it.</source>
             <translation>Dette billede har ingen vektor endnu - “Find nye” beregner den.</translation>
+        </message>
+        <message>
+            <source>Searching needs the CLIP model - “Find new” downloads it.</source>
+            <translation>Søgning kræver CLIP-modellen - “Find nye” henter den.</translation>
+        </message>
+        <message>
+            <source>Reading the description…</source>
+            <translation>Læser beskrivelsen…</translation>
+        </message>
+        <message>
+            <source>Could not read the description - details in the ML log.</source>
+            <translation>Kunne ikke læse beskrivelsen - detaljer i ML-loggen.</translation>
+        </message>
+        <message>
+            <source>Without CLIP's vocabulary a description cannot be read.</source>
+            <translation>Uden CLIPs ordforråd kan en beskrivelse ikke læses.</translation>
+        </message>
+        <message>
+            <source>Downloading CLIP's vocabulary…</source>
+            <translation>Henter CLIPs ordforråd…</translation>
+        </message>
+        <message>
+            <source>Could not download CLIP's vocabulary - details in the ML log.</source>
+            <translation>Kunne ikke hente CLIPs ordforråd - detaljer i ML-loggen.</translation>
+        </message>
+        <message>
+            <source>The description does not fit the pictures' vectors.</source>
+            <translation>Beskrivelsen passer ikke til billedernes vektorer.</translation>
         </message>
         <message>
             <source>Could not save it: %1</source>
