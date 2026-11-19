@@ -2,6 +2,53 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="pl" sourcelanguage="en">
     <context>
+        <name>BlacklistDialog</name>
+        <message>
+            <source>Blacklist</source>
+            <translation>Czarna lista</translation>
+        </message>
+        <message>
+            <source>Pictures with any of these tags are not suggested and not shown. The tags apply to every site, both when HOARD looks for pictures and on the board.</source>
+            <translation>Obrazy z którymkolwiek z tych tagów nie są proponowane ani pokazywane. Tagi działają na każdej stronie, zarówno gdy HOARD szuka obrazów, jak i na tablicy.</translation>
+        </message>
+        <message>
+            <source>HOARD's own</source>
+            <translation>Własne HOARD</translation>
+        </message>
+        <message>
+            <source>tags, separated by spaces or new lines</source>
+            <translation>tagi, oddzielone spacjami lub nowymi liniami</translation>
+        </message>
+        <message>
+            <source>From B.LAIR_QT</source>
+            <translation>Z B.LAIR_QT</translation>
+        </message>
+        <message>
+            <source>Where</source>
+            <translation>Gdzie</translation>
+        </message>
+        <message>
+            <source>Tags</source>
+            <translation>Tagi</translation>
+        </message>
+        <message>
+            <source>Every site</source>
+            <translation>Każda strona</translation>
+        </message>
+        <message>
+            <source>—</source>
+            <translation>—</translation>
+        </message>
+        <message>
+            <source>B.LAIR_QT has no blacklist</source>
+            <translation>B.LAIR_QT nie ma czarnej listy</translation>
+        </message>
+        <message>
+            <source>These are read from B.LAIR_QT's settings; change them there (Settings → Search → Tag blacklist).</source>
+            <translation>Te są czytane z ustawień B.LAIR_QT; zmienisz je tam (Ustawienia → Wyszukiwanie → Czarna lista tagów).</translation>
+        </message>
+    </context>
+    <context>
         <name>LibraryDialog</name>
         <message>
             <source>B.LAIR_QT's library</source>
@@ -227,6 +274,14 @@ Kliknij „Pobierz nowe”, żeby znaleźć obrazy podobne do twojej biblioteki.
             <translation>Nowa kolejność propozycji (F5)</translation>
         </message>
         <message>
+            <source>Describe a picture…</source>
+            <translation>Opisz obraz…</translation>
+        </message>
+        <message>
+            <source>Finds the pictures that fit a description, among your library and the suggestions. CLIP understands English best: “a girl reading in the rain”. (Ctrl+F)</source>
+            <translation>Znajduje obrazy pasujące do opisu, w twojej bibliotece i propozycjach. CLIP najlepiej rozumie angielski: „a girl reading in the rain”. (Ctrl+F)</translation>
+        </message>
+        <message>
             <source>‹ Previous</source>
             <translation>‹ Poprzednia</translation>
         </message>
@@ -243,12 +298,24 @@ Kliknij „Pobierz nowe”, żeby znaleźć obrazy podobne do twojej biblioteki.
             <translation>Koniec propozycji: poszukaj nowych na wybranych stronach</translation>
         </message>
         <message>
+            <source>Download CLIP's vocabulary?</source>
+            <translation>Pobrać słownik CLIP-a?</translation>
+        </message>
+        <message>
+            <source>Reading a description needs CLIP's tokenizer vocabulary: 1.3 MB from OpenAI's repository on GitHub, under the MIT licence, checked against its known checksum and kept in %1. Download it now?</source>
+            <translation>Do czytania opisu potrzebny jest słownik tokenizera CLIP-a: 1,3 MB z repozytorium OpenAI na GitHubie, na licencji MIT, sprawdzany znaną sumą kontrolną i trzymany w %1. Pobrać teraz?</translation>
+        </message>
+        <message>
             <source>Library…</source>
             <translation>Biblioteka…</translation>
         </message>
         <message>
             <source>Sites…</source>
             <translation>Strony…</translation>
+        </message>
+        <message>
+            <source>Blacklist…</source>
+            <translation>Czarna lista…</translation>
         </message>
         <message>
             <source>Theme</source>
@@ -270,6 +337,14 @@ Kliknij „Pobierz nowe”, żeby znaleźć obrazy podobne do twojej biblioteki.
             <source>Suggestions from: %1</source>
             <translation>Propozycje z: %1</translation>
         </message>
+        <message numerus="yes">
+            <source>Blacklist saved: %n tag(s) of HOARD's own</source>
+            <translation>
+                <numerusform>Czarna lista zapisana: %n własny tag HOARD</numerusform>
+                <numerusform>Czarna lista zapisana: %n własne tagi HOARD</numerusform>
+                <numerusform>Czarna lista zapisana: %n własnych tagów HOARD</numerusform>
+            </translation>
+        </message>
         <message>
             <source>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;A board of pictures that learns your taste from your B.LAIR_QT library and finds more like them on booru sites.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</source>
             <translation>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;Tablica obrazów, która uczy się twojego gustu z biblioteki B.LAIR_QT i znajduje podobne na stronach booru.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</translation>
@@ -287,6 +362,14 @@ HOARD takes pictures from B.LAIR_QT's library and the folders you choose in ☰ 
 HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Biblioteka.</translation>
         </message>
         <message>
+            <source>“%1”</source>
+            <translation>„%1”</translation>
+        </message>
+        <message>
+            <source>No picture has a vector yet - “Find new” makes them.</source>
+            <translation>Żaden obraz nie ma jeszcze wektora - policzy je „Pobierz nowe”.</translation>
+        </message>
+        <message>
             <source>Page %1 of %2</source>
             <translation>Strona %1 z %2</translation>
         </message>
@@ -295,8 +378,40 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Bib
             <translation>Pierwszy jest kliknięty obraz, dalej od najbardziej podobnych</translation>
         </message>
         <message>
+            <source>The pictures that fit the description best come first</source>
+            <translation>Najpierw obrazy najlepiej pasujące do opisu</translation>
+        </message>
+        <message>
             <source>This picture has no vector yet - “Find new” makes it.</source>
             <translation>Ten obraz nie ma jeszcze wektora - policzy go „Pobierz nowe”.</translation>
+        </message>
+        <message>
+            <source>Searching needs the CLIP model - “Find new” downloads it.</source>
+            <translation>Wyszukiwanie potrzebuje modelu CLIP - pobierze go „Pobierz nowe”.</translation>
+        </message>
+        <message>
+            <source>Reading the description…</source>
+            <translation>Czytam opis…</translation>
+        </message>
+        <message>
+            <source>Could not read the description - details in the ML log.</source>
+            <translation>Nie udało się odczytać opisu - szczegóły w logu ML.</translation>
+        </message>
+        <message>
+            <source>Without CLIP's vocabulary a description cannot be read.</source>
+            <translation>Bez słownika CLIP-a nie da się odczytać opisu.</translation>
+        </message>
+        <message>
+            <source>Downloading CLIP's vocabulary…</source>
+            <translation>Pobieram słownik CLIP-a…</translation>
+        </message>
+        <message>
+            <source>Could not download CLIP's vocabulary - details in the ML log.</source>
+            <translation>Nie udało się pobrać słownika CLIP-a - szczegóły w logu ML.</translation>
+        </message>
+        <message>
+            <source>The description does not fit the pictures' vectors.</source>
+            <translation>Opis nie pasuje do wektorów obrazów.</translation>
         </message>
         <message>
             <source>Could not save it: %1</source>

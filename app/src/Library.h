@@ -86,6 +86,14 @@ void setSuggestFrom(const QStringList &names);
 // The arguments of `python3 -m hoard_ml fetch`.
 QStringList fetchCommand();
 
+// HOARD's own blacklist: tags left out on every site, besides B.LAIR_QT's
+// blacklist (which HOARD only reads).
+QStringList ownBlacklist();
+void setOwnBlacklist(const QStringList &tags);
+
+// CLIP's tokenizer vocabulary, for searching by description.
+QString vocabFile();
+
 // The look: "" the system's, "blairqt" whatever B.LAIR_QT uses, or the name
 // of one of B.LAIR_QT's themes.
 QString theme();

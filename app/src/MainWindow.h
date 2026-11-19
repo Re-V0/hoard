@@ -9,6 +9,9 @@
 
 #include "MasonryView.h"
 #include "PinStore.h"
+#include "Ranker.h"
+
+#include <QHash>
 
 #include <QList>
 #include <QMainWindow>
@@ -19,6 +22,7 @@
 #include <functional>
 
 class QLabel;
+class QLineEdit;
 class QPlainTextEdit;
 class QProcess;
 class QPushButton;
@@ -34,7 +38,7 @@ public:
     explicit MainWindow(const QString &databasePath, QWidget *parent = nullptr);
 
     // What the board shows; for the tests.
-    enum class Mode { Feed, Library, Liked, Similar };
+    enum class Mode { Feed, Library, Liked, Similar, Search };
     Mode mode() const { return m_view.mode; }
     int page() const { return m_view.page; }
     int pageCount() const;
@@ -52,6 +56,7 @@ public:
     // The questions plan() asks, replaceable for the tests.
     std::function<QString()> askForFolder;
     std::function<bool()> askToDownloadModel;
+    std::function<bool()> askToDownloadVocabulary;
     // Commands are handed here instead of to Python when set; for the tests.
     std::function<void(const QList<QStringList> &)> pythonHook;
 
@@ -77,6 +82,10 @@ public slots:
     void showLibrary();
     void showLiked();
     void showSimilar(int pinIndex);
+    // The pictures that fit a description (in English) best. The first
+    // time, CLIP's text half reads it; the vector is kept for the session.
+    void searchByDescription(const QString &text);
+    void showDescription(const QString &text, const std::vector<float> &vector);
     void goBack();
     void nextPage();
     void previousPage();
@@ -92,6 +101,7 @@ public slots:
     void synchronize();
     void editLibrary();
     void editSites();
+    void editBlacklist();
     void chooseSaveFolder();
     void showAbout();
 
@@ -100,6 +110,7 @@ private:
         Mode mode = Mode::Feed;
         int pin = -1; // for Similar
         int page = 0;
+        QString query; // for Search
     };
 
     void display(const View &view, bool remember);
@@ -131,7 +142,10 @@ private:
     QVector<View> m_history;
     QVector<int> m_allItems;
     QString m_emptyText;
-    QSet<QString> m_blacklist;
+    Ranker::Blacklist m_blacklist;
+    QLineEdit *m_searchBox;
+    // Descriptions read this session, by their text.
+    QHash<QString, std::vector<float>> m_descriptions;
     QProcess *m_python = nullptr;
     QList<Job> m_queue;
     QString m_output;

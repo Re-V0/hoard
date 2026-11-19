@@ -2,6 +2,53 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="de" sourcelanguage="en">
     <context>
+        <name>BlacklistDialog</name>
+        <message>
+            <source>Blacklist</source>
+            <translation>Sperrliste</translation>
+        </message>
+        <message>
+            <source>Pictures with any of these tags are not suggested and not shown. The tags apply to every site, both when HOARD looks for pictures and on the board.</source>
+            <translation>Bilder mit einem dieser Tags werden weder vorgeschlagen noch gezeigt. Die Tags gelten für jede Seite, bei der Suche von HOARD wie auf der Tafel.</translation>
+        </message>
+        <message>
+            <source>HOARD's own</source>
+            <translation>Eigene von HOARD</translation>
+        </message>
+        <message>
+            <source>tags, separated by spaces or new lines</source>
+            <translation>Tags, getrennt durch Leerzeichen oder Zeilen</translation>
+        </message>
+        <message>
+            <source>From B.LAIR_QT</source>
+            <translation>Aus B.LAIR_QT</translation>
+        </message>
+        <message>
+            <source>Where</source>
+            <translation>Wo</translation>
+        </message>
+        <message>
+            <source>Tags</source>
+            <translation>Tags</translation>
+        </message>
+        <message>
+            <source>Every site</source>
+            <translation>Jede Seite</translation>
+        </message>
+        <message>
+            <source>—</source>
+            <translation>—</translation>
+        </message>
+        <message>
+            <source>B.LAIR_QT has no blacklist</source>
+            <translation>B.LAIR_QT hat keine Sperrliste</translation>
+        </message>
+        <message>
+            <source>These are read from B.LAIR_QT's settings; change them there (Settings → Search → Tag blacklist).</source>
+            <translation>Diese werden aus den Einstellungen von B.LAIR_QT gelesen; ändere sie dort (Einstellungen → Suche → Tag-Sperrliste).</translation>
+        </message>
+    </context>
+    <context>
         <name>LibraryDialog</name>
         <message>
             <source>B.LAIR_QT's library</source>
@@ -95,6 +142,14 @@
             <translation>Eine neue Reihenfolge der Vorschläge (F5)</translation>
         </message>
         <message>
+            <source>Describe a picture…</source>
+            <translation>Beschreibe ein Bild…</translation>
+        </message>
+        <message>
+            <source>Finds the pictures that fit a description, among your library and the suggestions. CLIP understands English best: “a girl reading in the rain”. (Ctrl+F)</source>
+            <translation>Findet die Bilder, die zu einer Beschreibung passen, in deiner Bibliothek und den Vorschlägen. CLIP versteht Englisch am besten: „a girl reading in the rain“. (Strg+F)</translation>
+        </message>
+        <message>
             <source>‹ Previous</source>
             <translation>‹ Zurück</translation>
         </message>
@@ -143,6 +198,14 @@ Wähle einen Ordner mit Bildern, die du magst: HOARD lernt daraus deinen Geschma
             <translation>&lt;p&gt;Jetzt 338 MB nach %1 herunterladen?&lt;/p&gt;</translation>
         </message>
         <message>
+            <source>Download CLIP's vocabulary?</source>
+            <translation>Das Vokabular von CLIP herunterladen?</translation>
+        </message>
+        <message>
+            <source>Reading a description needs CLIP's tokenizer vocabulary: 1.3 MB from OpenAI's repository on GitHub, under the MIT licence, checked against its known checksum and kept in %1. Download it now?</source>
+            <translation>Zum Lesen einer Beschreibung braucht es das Tokenizer-Vokabular von CLIP: 1,3 MB aus OpenAIs Repository auf GitHub, unter der MIT-Lizenz, gegen seine bekannte Prüfsumme geprüft und in %1 abgelegt. Jetzt herunterladen?</translation>
+        </message>
+        <message>
             <source>Cannot open the database %1: %2</source>
             <translation>Die Datenbank %1 lässt sich nicht öffnen: %2</translation>
         </message>
@@ -161,6 +224,10 @@ Wähle einen Ordner mit Bildern, die du magst: HOARD lernt daraus deinen Geschma
         <message>
             <source>Sites…</source>
             <translation>Seiten…</translation>
+        </message>
+        <message>
+            <source>Blacklist…</source>
+            <translation>Sperrliste…</translation>
         </message>
         <message>
             <source>Folder for saved pictures…</source>
@@ -210,6 +277,13 @@ Wähle einen Ordner mit Bildern, die du magst: HOARD lernt daraus deinen Geschma
             <source>Suggestions from: %1</source>
             <translation>Vorschläge von: %1</translation>
         </message>
+        <message numerus="yes">
+            <source>Blacklist saved: %n tag(s) of HOARD's own</source>
+            <translation>
+                <numerusform>Sperrliste gespeichert: %n eigener Tag von HOARD</numerusform>
+                <numerusform>Sperrliste gespeichert: %n eigene Tags von HOARD</numerusform>
+            </translation>
+        </message>
         <message>
             <source>Folder for saved pictures</source>
             <translation>Ordner für gespeicherte Bilder</translation>
@@ -255,6 +329,14 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
             <translation>Ähnlich wie: %1</translation>
         </message>
         <message>
+            <source>“%1”</source>
+            <translation>„%1“</translation>
+        </message>
+        <message>
+            <source>No picture has a vector yet - “Find new” makes them.</source>
+            <translation>Noch kein Bild hat einen Vektor - „Neue suchen“ berechnet sie.</translation>
+        </message>
+        <message>
             <source>Page %1 of %2</source>
             <translation>Seite %1 von %2</translation>
         </message>
@@ -291,8 +373,40 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
             <translation>Zuerst das angeklickte Bild, dann die ähnlichsten</translation>
         </message>
         <message>
+            <source>The pictures that fit the description best come first</source>
+            <translation>Die Bilder, die am besten passen, zuerst</translation>
+        </message>
+        <message>
             <source>This picture has no vector yet - “Find new” makes it.</source>
             <translation>Dieses Bild hat noch keinen Vektor - „Neue suchen“ berechnet ihn.</translation>
+        </message>
+        <message>
+            <source>Searching needs the CLIP model - “Find new” downloads it.</source>
+            <translation>Die Suche braucht das CLIP-Modell - „Neue suchen“ lädt es herunter.</translation>
+        </message>
+        <message>
+            <source>Reading the description…</source>
+            <translation>Lese die Beschreibung…</translation>
+        </message>
+        <message>
+            <source>Could not read the description - details in the ML log.</source>
+            <translation>Die Beschreibung konnte nicht gelesen werden - Details im ML-Protokoll.</translation>
+        </message>
+        <message>
+            <source>Without CLIP's vocabulary a description cannot be read.</source>
+            <translation>Ohne das Vokabular von CLIP lässt sich keine Beschreibung lesen.</translation>
+        </message>
+        <message>
+            <source>Downloading CLIP's vocabulary…</source>
+            <translation>Lade das Vokabular von CLIP herunter…</translation>
+        </message>
+        <message>
+            <source>Could not download CLIP's vocabulary - details in the ML log.</source>
+            <translation>Das Vokabular von CLIP ließ sich nicht herunterladen - Details im ML-Protokoll.</translation>
+        </message>
+        <message>
+            <source>The description does not fit the pictures' vectors.</source>
+            <translation>Die Beschreibung passt nicht zu den Vektoren der Bilder.</translation>
         </message>
         <message>
             <source>Could not save it: %1</source>

@@ -21,6 +21,9 @@
                                  candidates for the feed, from Danbooru or
                                  the sites named (B.LAIR_QT's names)
   sources                        the sites HOARD knows, B.LAIR_QT's included
+  fetch-vocab                    CLIP's tokenizer vocabulary (once, 1.3 MB)
+  describe TEXT [--top N]        a description as a vector, for searching
+                                 the board by words
   train                          the taste model and the interest clusters
   status                         what the database holds
 """
@@ -73,6 +76,32 @@ def cmd_import(args, db):
     removed = library.reconcile(db, covered, folders + keep, exclude)
     if removed:
         print(f"forgot {removed} pictures that are no longer in the library (the files stay)")
+
+
+def cmd_fetch_vocab(args, db):
+    from . import clip_text
+    print(f"vocabulary ready: {clip_text.fetch_vocab()}")
+
+
+def cmd_describe(args, db):
+    """A description as a vector, for the window to rank pictures by. With
+    --top, the best matching pictures of the database too."""
+    from . import clip_text
+    if not clip_text.vocab_path().exists():
+        # Exit code 3: the window asks before fetching the vocabulary.
+        print(f"the tokenizer vocabulary is missing; run: python3 -m hoard_ml fetch-vocab")
+        sys.exit(3)
+    tokenizer = clip_text.Tokenizer(clip_text.vocab_path())
+    vector = clip_text.embed(clip_text.load_model(), tokenizer, [args.text])[0]
+    if args.top:
+        from . import clip_vision
+        ids, x = pindb.vectors(db, clip_vision.MODEL_NAME)
+        if ids:
+            scores = x @ vector
+            for i in np.argsort(-scores)[:args.top]:
+                print(f"match: {ids[i]} {scores[i]:.4f}")
+    # The window reads this line.
+    print("vector: " + " ".join(f"{v:.7f}" for v in vector))
 
 
 def cmd_original(args, db):
@@ -135,6 +164,7 @@ def cmd_embed(args, db):
             # are made into one, so both are seen alike.
             batch.append(clip_vision.as_preview(image) if local_path else image)
             ids.append(image_id)
+        db.commit()  # the sizes; nothing stays locked while CLIP works
         if batch:
             for image_id, vector in zip(ids, clip_vision.embed(model, batch)):
                 db.execute("INSERT OR REPLACE INTO embeddings (image_id, model, vector) VALUES (?, ?, ?)",
@@ -159,8 +189,10 @@ def cmd_fetch(args, db):
     if not chosen:
         sys.exit("no site to search")
 
+    own = {t.lower() for t in args.block or []}
+
     def blacklist_for(name):
-        return library.blairqt_blacklist(name)
+        return library.blairqt_blacklist(name) | own
 
     for source in chosen:
         listed = blacklist_for(source.name)
@@ -266,8 +298,16 @@ def main(argv=None):
     p.add_argument("--ratings", default="g,s", help="ratings to keep (g, s, q, e)")
     p.add_argument("--source", metavar="NAME", action="append",
                    help="a site to search, by its name in B.LAIR_QT (again for more; Danbooru without)")
+    p.add_argument("--block", metavar="TAG", action="append",
+                   help="a tag left out besides B.LAIR_QT's blacklist (again for more)")
     p.set_defaults(run=cmd_fetch)
     sub.add_parser("sources", help="the sites HOARD knows").set_defaults(run=cmd_sources)
+    sub.add_parser("fetch-vocab", help="CLIP's tokenizer vocabulary, for describe (once, 1.3 MB)").set_defaults(
+        run=cmd_fetch_vocab)
+    p = sub.add_parser("describe", help="a description as a vector")
+    p.add_argument("text")
+    p.add_argument("--top", type=int, default=0, help="also list the best matching pictures")
+    p.set_defaults(run=cmd_describe)
     sub.add_parser("train").set_defaults(run=cmd_train)
     sub.add_parser("status").set_defaults(run=cmd_status)
     args = parser.parse_args(argv)

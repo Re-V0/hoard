@@ -27,6 +27,7 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QListWidget>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSettings>
 #include <QMenu>
@@ -232,14 +233,14 @@ void testRanking()
 
     // The blacklist, on tags, ignoring case.
     Ranker::FeedInput blocked = inputFor(w);
-    blocked.blacklist = {QStringLiteral("axis_0")};
+    blocked.blacklist = QSet<QString>{QStringLiteral("axis_0")};
     bool blockedOffered = false;
     for (const auto &item : Ranker::feed(blocked))
         blockedOffered = blockedOffered || w.pins[item.pin].tags == QLatin1String("axis_0");
     check("blacklisted tags are left out", !blockedOffered);
     Pin upper;
     upper.tags = QStringLiteral("Axis_0 other");
-    check("the blacklist ignores case", Ranker::isBlacklisted(upper, {QStringLiteral("axis_0")}));
+    check("the blacklist ignores case", Ranker::isBlacklisted(upper, QSet<QString>{QStringLiteral("axis_0")}));
 
     // No model and no interests yet: the feed still works.
     World bare = makeWorld();
@@ -827,6 +828,103 @@ void testThemes()
     QFile::remove(Library::settingsPath());
 }
 
+
+void testBlacklistAndSearch()
+{
+    begin("The blacklist, per site, and searching by description");
+    QFile::remove(Library::settingsPath());
+    QDir().mkpath(QFileInfo(Library::blairqtSettings()).absolutePath());
+    {
+        QSettings blairqt(Library::blairqtSettings(), QSettings::IniFormat);
+        blairqt.setValue(QStringLiteral("blacklist/global"), QStringList{QStringLiteral("Everywhere")});
+        blairqt.setValue(QStringLiteral("blacklistPerSource/Safebooru"), QStringList{QStringLiteral("only_safe")});
+    }
+    const Ranker::Blacklist blacklist = Ranker::loadBlacklist({QStringLiteral("Mine")});
+    check("B.LAIR_QT's global tags and HOARD's own apply everywhere",
+          blacklist.global == QSet<QString>({QStringLiteral("everywhere"), QStringLiteral("mine")}));
+    check("a site's own tags only to that site", blacklist.forSource(QStringLiteral("Safebooru")).contains(QStringLiteral("only_safe"))
+              && !blacklist.forSource(QStringLiteral("Danbooru")).contains(QStringLiteral("only_safe")));
+    Pin safe;
+    safe.source = QStringLiteral("Safebooru");
+    safe.tags = QStringLiteral("a only_safe");
+    Pin danbooru = safe;
+    danbooru.source = QStringLiteral("Danbooru");
+    check("a picture is blocked by its own site's list", Ranker::isBlacklisted(safe, blacklist)
+              && !Ranker::isBlacklisted(danbooru, blacklist));
+    QFile::remove(Library::blairqtSettings());
+
+    Library::setOwnBlacklist({QStringLiteral(" Gore "), QStringLiteral("gore"), QStringLiteral("spoilers")});
+    check("HOARD's own list, clean", Library::ownBlacklist() == QStringList({QStringLiteral("gore"), QStringLiteral("spoilers")}));
+    check("and fetching leaves those tags out", Library::fetchCommand().mid(3)
+              == QStringList({QStringLiteral("--block"), QStringLiteral("gore"), QStringLiteral("--block"), QStringLiteral("spoilers")}),
+          Library::fetchCommand().join(QLatin1Char(' ')));
+    BlacklistDialog dialog;
+    check("the dialog shows HOARD's own tags", dialog.ownEditor()->toPlainText() == QLatin1String("gore\nspoilers"));
+    dialog.ownEditor()->setPlainText(QStringLiteral("a, b\n c"));
+    check("and reads what is typed", dialog.ownTags() == QStringList({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
+    Library::setOwnBlacklist({});
+
+    std::vector<float> query(8, 0.0f);
+    query[3] = 1.0f;
+    Matrix m;
+    m.dim = 8;
+    std::vector<float> row(8, 0.0f);
+    for (int i = 0; i < 4; ++i) {
+        std::fill(row.begin(), row.end(), 0.0f);
+        row[size_t(i)] = 1.0f;
+        m.append(row.data());
+    }
+    check("the nearest rows to a description", Ranker::nearest(m, query, 2).value(0) == 3);
+    check("a vector of another size finds nothing", Ranker::nearest(m, std::vector<float>(5, 1.0f), 2).isEmpty());
+
+    // The window.
+    QFile::remove(Library::modelFile());
+    QFile::remove(Library::vocabFile());
+    QTemporaryDir dir;
+    const QString path = boardDatabase(dir, 6);
+    MainWindow window(path);
+    QList<QStringList> ran;
+    window.pythonHook = [&ran](const QList<QStringList> &commands) { ran.append(commands); };
+    int asked = 0;
+    bool answer = false;
+    window.askToDownloadVocabulary = [&]() { ++asked; return answer; };
+    QCoreApplication::processEvents();
+    ran.clear();
+    window.searchByDescription(QStringLiteral("a cat"));
+    check("without the model nothing is asked or run", ran.isEmpty() && asked == 0);
+    touch(Library::modelFile());
+    window.searchByDescription(QStringLiteral("a cat"));
+    check("without the vocabulary it asks first, and a no runs nothing", asked == 1 && ran.isEmpty());
+    answer = true;
+    window.searchByDescription(QStringLiteral("  a   cat "));
+    check("a yes downloads it", ran.value(0) == QStringList{QStringLiteral("fetch-vocab")});
+    touch(Library::vocabFile());
+    ran.clear();
+    window.searchByDescription(QStringLiteral("a cat"));
+    check("then Python reads the description", ran.value(0) == QStringList({QStringLiteral("describe"), QStringLiteral("a cat")}));
+
+    // What Python answers: a vector near the candidates' axis.
+    std::vector<float> vector(8, 0.0f);
+    vector[1] = 1.0f;
+    window.showDescription(QStringLiteral("a cat"), vector);
+    check("the board shows what fits it", window.mode() == MainWindow::Mode::Search
+              && window.allItems().size() == 7, QString::number(window.allItems().size()));
+    const Pin &top = window.store().pins().at(window.allItems().first());
+    check("the closest first", !top.isLibrary());
+    ran.clear();
+    window.showLibrary();
+    window.goBack();
+    check("back returns to the search", window.mode() == MainWindow::Mode::Search);
+    window.searchByDescription(QStringLiteral("a cat"));
+    check("and the same words are not read twice", ran.isEmpty() && window.mode() == MainWindow::Mode::Search);
+    window.showDescription(QStringLiteral("wrong"), std::vector<float>(3, 1.0f));
+    check("a vector of another size is turned away", window.mode() == MainWindow::Mode::Search);
+
+    QFile::remove(Library::modelFile());
+    QFile::remove(Library::vocabFile());
+    QFile::remove(Library::settingsPath());
+}
+
 void testTranslations()
 {
     begin("Languages");
@@ -892,6 +990,7 @@ int main(int argc, char **argv)
     testPages();
     testSites();
     testThemes();
+    testBlacklistAndSearch();
     testTranslations();
     std::cout << (failures ? "\nFAILED checks: " : "\nall checks passed: ") << failures << "\n";
     return failures == 0 ? 0 : 1;

@@ -7,7 +7,8 @@ Copyright (c) 2026 re-v0. Mozilla Public License 2.0, see [LICENSE](LICENSE).
 
 `ml/hoard_ml/clip_vision.py` is a port of the vision half of CLIP's
 `clip/model.py` and of its image preprocessing (the layer layout, the
-normalisation constants), from <https://github.com/openai/CLIP>:
+normalisation constants), and `ml/hoard_ml/clip_text.py` of its text half
+and of `clip/simple_tokenizer.py`, from <https://github.com/openai/CLIP>:
 
 > Copyright (c) 2021 OpenAI — MIT License, full text in
 > [LICENSES/MIT-OpenAI-CLIP.txt](LICENSES/MIT-OpenAI-CLIP.txt).
@@ -18,6 +19,12 @@ OpenAI's release from the same repository, which puts them under no licence
 other than its MIT licence. HOARD does not ship them: it downloads them from
 OpenAI's server on first use, after asking, into `~/.cache/hoard/models`,
 and checks the checksum.
+
+**The tokenizer's vocabulary** (`bpe_simple_vocab_16e6.txt.gz`, 1 356 917
+bytes, git object `7b5088a527f720063f044eb928eee315f63b2fc0`) is part of the
+same repository, under the same MIT licence. HOARD does not ship it either:
+it downloads it on the first search by description, after asking, from
+commit `3bee28119e6b28e75b82b811b87b56935314e6a5`, and checks it.
 
 **OpenAI's model card** (<https://github.com/openai/CLIP/blob/main/model-card.md>)
 describes CLIP as a research model. These are OpenAI's recommendations, not

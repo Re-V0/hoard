@@ -33,6 +33,13 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.3.0" date="2026-11-19">
+      <description>
+        <p>Search the board by a description in words; a blacklist window
+        with HOARD's own tags beside B.LAIR_QT's, applied per site; the
+        window and the Python half no longer lock each other out.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-11-19">
       <description>
         <p>Suggestions from any site B.LAIR_QT knows, its Python plugins

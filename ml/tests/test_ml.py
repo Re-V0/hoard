@@ -10,6 +10,7 @@ transformer is tested with random weights, the booru client with canned
 answers. Run from ml/:  python3 -I -m unittest discover -s tests"""
 
 import argparse
+import gzip
 import io
 import json
 import os
@@ -31,7 +32,7 @@ import torch
 from PIL import Image
 
 from hoard_ml import __main__ as cli
-from hoard_ml import boorus, clip_vision, library, saving, sources, taste
+from hoard_ml import boorus, clip_text, clip_vision, library, saving, sources, taste
 from hoard_ml import db as pindb
 
 
@@ -304,6 +305,73 @@ class Vision(TempEnv):
             cli.cmd_embed(argparse.Namespace(batch=16, again=True), self.db)
             self.assertEqual(len(seen), 4, "--again makes every vector again")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0], 2)
+
+
+class Text(TempEnv):
+    def fake_vocab(self):
+        path = self.dir / "vocab.txt.gz"
+        # A header line, then merges: "c a" -> "ca", "ca t</w>" -> "cat</w>".
+        path.write_bytes(gzip.compress("#version: 0.2\nc a\nca t</w>\n".encode()))
+        return path
+
+    def test_the_tokenizer_merges_and_frames(self):
+        tokenizer = clip_text.Tokenizer(self.fake_vocab())
+        self.assertEqual(tokenizer.bpe("cat"), "cat</w>")
+        self.assertEqual(tokenizer.bpe("cab"), "ca b</w>")
+        rows = tokenizer.tokenize(["A  Cat!", "x" * 200])
+        start, end = tokenizer.encoder["<|startoftext|>"], tokenizer.encoder["<|endoftext|>"]
+        first = rows[0].tolist()
+        self.assertEqual(first[:4], [start, tokenizer.encoder["a</w>"], tokenizer.encoder["cat</w>"],
+                                     tokenizer.encoder["!</w>"]])
+        self.assertEqual(first[4], end)
+        self.assertEqual(set(first[5:]), {0})
+        self.assertEqual(rows.shape, (2, 77))
+        self.assertEqual(rows[1, -1].item(), end, "a long text is cut, the end token kept")
+
+    def test_the_text_transformer_reads_left_to_right(self):
+        torch.manual_seed(0)
+        model = clip_text.TextTransformer(vocab_size=50, width=64, layers=2, heads=1, output_dim=16, context=8).eval()
+        with torch.no_grad():
+            for p in model.parameters():
+                p.normal_(0, 0.2)
+            tokens = torch.tensor([[48, 5, 6, 49, 0, 0, 0, 0]])
+            out = model(tokens)
+            after_end = tokens.clone()
+            after_end[0, 5] = 7
+            before_end = tokens.clone()
+            before_end[0, 1] = 9
+            self.assertEqual(out.shape, (1, 16))
+            self.assertTrue(torch.allclose(out, model(after_end), atol=1e-6), "tokens after the end change nothing")
+            self.assertFalse(torch.allclose(out, model(before_end), atol=1e-4))
+
+    def test_the_state_dict_is_read_as_clip_names_it(self):
+        model = clip_text.TextTransformer(vocab_size=50, width=64, layers=2, heads=1, output_dim=16, context=8)
+        state = {k: v.half() for k, v in model.state_dict().items()}
+        state["visual.proj"] = torch.zeros(1)
+        rebuilt = clip_text.text_from_state_dict(state)
+        self.assertEqual(rebuilt.text_projection.dtype, torch.float32)
+        self.assertEqual(len(rebuilt.transformer.resblocks), 2)
+        self.assertEqual(rebuilt.positional_embedding.shape, (8, 64))
+
+    def test_the_vocabulary_is_checked(self):
+        self.assertEqual(clip_text.git_blob_id(b"hello\n"), "ce013625030ba8dba906f756967f9e9ca394464a")
+
+        class Answer(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        with mock.patch("urllib.request.urlopen", return_value=Answer(b"not the vocabulary")), \
+                self.assertRaises(ValueError):
+            clip_text.fetch_vocab(progress=lambda _: None)
+        self.assertFalse(clip_text.vocab_path().exists())
+
+    def test_describe_asks_for_the_vocabulary_first(self):
+        with mock.patch("builtins.print"), self.assertRaises(SystemExit) as stop:
+            cli.cmd_describe(argparse.Namespace(text="a cat", top=0), self.db)
+        self.assertEqual(stop.exception.code, 3)
 
 
 class Library(TempEnv):

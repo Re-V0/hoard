@@ -53,13 +53,33 @@ QVector<int> similar(const Matrix &vectors, int row, int k)
     return rows;
 }
 
-bool isBlacklisted(const Pin &pin, const QSet<QString> &blacklist)
+QVector<int> nearest(const Matrix &vectors, const std::vector<float> &query, int k)
+{
+    if (int(query.size()) != vectors.dim || k <= 0)
+        return {};
+    std::vector<std::pair<float, int>> scored;
+    scored.reserve(size_t(vectors.rows()));
+    for (int r = 0; r < vectors.rows(); ++r)
+        scored.emplace_back(dot(query.data(), vectors.row(r), vectors.dim), r);
+    const size_t keep = std::min(scored.size(), size_t(k));
+    std::partial_sort(scored.begin(), scored.begin() + qsizetype(keep), scored.end(),
+                      [](const auto &a, const auto &b) { return a.first > b.first; });
+    QVector<int> rows;
+    for (size_t i = 0; i < keep; ++i)
+        rows.append(scored[i].second);
+    return rows;
+}
+
+bool isBlacklisted(const Pin &pin, const Blacklist &blacklist)
 {
     if (blacklist.isEmpty())
         return false;
+    const QSet<QString> &global = blacklist.global;
+    const auto site = blacklist.perSource.constFind(pin.source);
     const QStringList tags = pin.tags.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     for (const QString &tag : tags) {
-        if (blacklist.contains(tag.toLower()))
+        const QString lower = tag.toLower();
+        if (global.contains(lower) || (site != blacklist.perSource.constEnd() && site->contains(lower)))
             return true;
     }
     return false;
@@ -205,6 +225,34 @@ QSet<QString> blairqtBlacklist(const QString &source, const QString &settingsPat
     if (encoded != source)
         add(settings.value(QStringLiteral("blacklistPerSource/") + source).toStringList());
     return tags;
+}
+
+Blacklist loadBlacklist(const QStringList &extra, const QString &settingsPath)
+{
+    const QString path = settingsPath.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/blairqt/blairqt.conf")
+        : settingsPath;
+    QSettings settings(path, QSettings::IniFormat);
+    Blacklist blacklist;
+    const auto add = [](QSet<QString> &tags, const QStringList &list) {
+        for (const QString &tag : list) {
+            if (!tag.trimmed().isEmpty())
+                tags.insert(tag.trimmed().toLower());
+        }
+    };
+    add(blacklist.global, settings.value(QStringLiteral("blacklist/global")).toStringList());
+    add(blacklist.global, extra);
+    settings.beginGroup(QStringLiteral("blacklistPerSource"));
+    for (const QString &key : settings.childKeys()) {
+        QSet<QString> tags;
+        add(tags, settings.value(key).toStringList());
+        // QSettings gives keys back as written; B.LAIR_QT percent-encodes them.
+        const QString source = QUrl::fromPercentEncoding(key.toUtf8());
+        if (!tags.isEmpty())
+            blacklist.perSource[source] += tags;
+    }
+    settings.endGroup();
+    return blacklist;
 }
 
 } // namespace Ranker

@@ -13,6 +13,7 @@
 
 class QCheckBox;
 class QListWidget;
+class QPlainTextEdit;
 class QTreeWidget;
 
 // What the library is: B.LAIR_QT's, folders, folders left out.
@@ -48,4 +49,17 @@ private:
 
     QTreeWidget *m_list;
     QStringList m_chosen;
+};
+
+// The blacklist: B.LAIR_QT's, shown as it is, and HOARD's own tags.
+class BlacklistDialog : public QDialog {
+    Q_OBJECT
+public:
+    explicit BlacklistDialog(QWidget *parent = nullptr);
+    // HOARD's own tags as typed: split at spaces, commas and lines.
+    QStringList ownTags() const;
+    QPlainTextEdit *ownEditor() const { return m_own; }
+
+private:
+    QPlainTextEdit *m_own;
 };
