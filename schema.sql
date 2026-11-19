@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS images (
     added_at    TEXT NOT NULL,
     file_url    TEXT,                   -- the original, for saving and copying
     meta        TEXT NOT NULL DEFAULT '{}',   -- JSON: score, source_url, ext, size of the original
+    guessed_tags TEXT NOT NULL DEFAULT '',    -- for a picture without tags: guessed from its neighbours
     UNIQUE (source, post_id),
     UNIQUE (local_path)
 );
@@ -67,6 +68,31 @@ CREATE TABLE IF NOT EXISTS clusters (
     PRIMARY KEY (model, idx)
 );
 
--- 2: images.file_url and images.meta; 3: taste.auc. db.py and PinStore add
--- them to older files.
-PRAGMA user_version = 3;
+-- The tag network (ml/hoard_ml/tagnet.py): a unit vector per tag, tags that
+-- go together pointing the same way.
+CREATE TABLE IF NOT EXISTS tag_vectors (
+    tag         TEXT PRIMARY KEY,
+    vector      BLOB NOT NULL,          -- float32 like an image's
+    count       INTEGER NOT NULL        -- pictures here that carry it
+);
+
+-- What HOARD has searched the sites for, so that discovery moves on.
+CREATE TABLE IF NOT EXISTS searched_tags (
+    tag         TEXT PRIMARY KEY,
+    times       INTEGER NOT NULL,
+    last        TEXT NOT NULL
+);
+
+-- Danbooru's related tags, asked once per tag: how strongly the whole site
+-- says two tags go together (its cosine similarity, 0 to 1).
+CREATE TABLE IF NOT EXISTS related_tags (
+    tag         TEXT NOT NULL,
+    other       TEXT NOT NULL,
+    strength    REAL NOT NULL,
+    fetched_at  TEXT NOT NULL,
+    PRIMARY KEY (tag, other)
+);
+
+-- 2: images.file_url and images.meta; 3: taste.auc; 4: the tag tables and
+-- images.guessed_tags. db.py and PinStore add columns to older files.
+PRAGMA user_version = 4;

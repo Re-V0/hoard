@@ -33,6 +33,14 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.5.0" date="2026-11-19">
+      <description>
+        <p>A tag network learnt from which tags go together, with Danbooru's
+        related tags: "Find new" also searches tags you have not searched
+        yet, pictures show related tags, and pictures without tags get tags
+        guessed from their neighbours.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-11-19">
       <description>
         <p>A description can be searched for on the sites too; every engine

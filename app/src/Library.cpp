@@ -462,6 +462,19 @@ QStringList describedFetchCommand(const QString &text)
     return command;
 }
 
+QStringList tagFetchCommand(const QString &tag)
+{
+    return fetchCommand() << QStringLiteral("--tag") << tag;
+}
+
+QStringList learnTagsCommand()
+{
+    QStringList command{QStringLiteral("learn-tags")};
+    for (const QString &tag : ownBlacklist())
+        command << QStringLiteral("--block") << tag;
+    return command;
+}
+
 // --- blacklist ---------------------------------------------------------------
 
 QStringList ownBlacklist()

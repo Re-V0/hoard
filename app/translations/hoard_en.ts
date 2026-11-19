@@ -45,5 +45,19 @@
                 <numerusform>%n liked</numerusform>
             </translation>
         </message>
+        <message numerus="yes">
+            <source>%n picture(s) with this tag; “Look on the sites” finds more</source>
+            <translation>
+                <numerusform>%n picture with this tag; “Look on the sites” finds more</numerusform>
+                <numerusform>%n pictures with this tag; “Look on the sites” finds more</numerusform>
+            </translation>
+        </message>
+        <message numerus="yes">
+            <source>…and %n more</source>
+            <translation>
+                <numerusform>…and %n more</numerusform>
+                <numerusform>…and %n more</numerusform>
+            </translation>
+        </message>
     </context>
 </TS>

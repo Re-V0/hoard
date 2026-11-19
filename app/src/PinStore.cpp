@@ -99,6 +99,7 @@ bool PinStore::open(const QString &path)
     const QList<std::array<QString, 3>> added{
         {QStringLiteral("images"), QStringLiteral("file_url"), QStringLiteral("TEXT")},
         {QStringLiteral("images"), QStringLiteral("meta"), QStringLiteral("TEXT NOT NULL DEFAULT '{}'")},
+        {QStringLiteral("images"), QStringLiteral("guessed_tags"), QStringLiteral("TEXT NOT NULL DEFAULT ''")},
         {QStringLiteral("taste"), QStringLiteral("auc"), QStringLiteral("REAL")}};
     for (const auto &[table, column, type] : added) {
         bool present = false;
@@ -120,12 +121,13 @@ bool PinStore::reload()
     m_vectors = Matrix();
     m_taste = Taste();
     m_interests = Matrix();
+    m_tagNet = TagNet();
     m_pinOfRow.clear();
 
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral(
         "SELECT images.id, kind, source, post_id, local_path, thumb_path, post_url, tags, rating, width, height,"
-        "       feedback.verdict, embeddings.vector"
+        "       feedback.verdict, embeddings.vector, guessed_tags"
         " FROM images"
         " LEFT JOIN feedback ON feedback.image_id = images.id"
         " LEFT JOIN embeddings ON embeddings.image_id = images.id AND embeddings.model = :model"
@@ -149,6 +151,7 @@ bool PinStore::reload()
         pin.width = q.value(9).toInt();
         pin.height = q.value(10).toInt();
         pin.verdict = q.value(11).toInt();
+        pin.guessedTags = q.value(13).toString();
         const QByteArray blob = q.value(12).toByteArray();
         if (!blob.isEmpty()) {
             const std::vector<float> values = floatsFromBlob(blob);
@@ -169,6 +172,20 @@ bool PinStore::reload()
         m_taste.weights = floatsFromBlob(q.value(0).toByteArray());
         m_taste.bias = q.value(1).toFloat();
         m_taste.auc = q.value(2).isNull() ? -1.0f : q.value(2).toFloat();
+    }
+
+    if (q.exec(QStringLiteral("SELECT tag, vector, count FROM tag_vectors ORDER BY tag"))) {
+        while (q.next()) {
+            const std::vector<float> vector = floatsFromBlob(q.value(1).toByteArray());
+            if (m_tagNet.vectors.dim == 0)
+                m_tagNet.vectors.dim = int(vector.size());
+            if (int(vector.size()) != m_tagNet.vectors.dim || vector.empty())
+                continue;
+            m_tagNet.index.insert(q.value(0).toString(), int(m_tagNet.tags.size()));
+            m_tagNet.tags.append(q.value(0).toString());
+            m_tagNet.vectors.append(vector.data());
+            m_tagNet.counts.push_back(q.value(2).toFloat());
+        }
     }
 
     q.prepare(QStringLiteral("SELECT centroid FROM clusters WHERE model = :model ORDER BY size DESC, idx"));

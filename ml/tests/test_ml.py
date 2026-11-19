@@ -33,7 +33,7 @@ import torch
 from PIL import Image
 
 from hoard_ml import __main__ as cli
-from hoard_ml import boorus, clip_text, clip_vision, library, paths, saving, sources, taste
+from hoard_ml import boorus, clip_text, clip_vision, library, paths, saving, sources, tagnet, taste
 from hoard_ml import db as pindb
 
 
@@ -71,7 +71,7 @@ class Database(TempEnv):
 
     def test_schema_applies_again(self):
         pindb.connect().close()
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 3)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 4)
 
     def test_a_first_version_file_gets_the_new_columns(self):
         old = self.dir / "old.sqlite3"
@@ -432,6 +432,90 @@ class Text(TempEnv):
         with mock.patch("builtins.print"), self.assertRaises(SystemExit) as stop:
             cli.cmd_describe(argparse.Namespace(text="a cat", top=0, serve=False), self.db)
         self.assertEqual(stop.exception.code, 3)
+
+
+def tag_world():
+    """Two kinds of pictures whose tags go together within a kind."""
+    docs = []
+    for i in range(30):
+        docs.append(["hat", "tricorne", "bloodborne", "coat"] + (["highres"] if i % 2 else []))
+        docs.append(["cat", "cat_ears", "nekomimi", "tail"])
+    docs.append(["hat", "cat"])  # one picture mixing them says little
+    return docs
+
+
+class TagNetwork(TempEnv):
+    def test_tags_that_go_together_point_the_same_way(self):
+        net = tagnet.build(tag_world(), dim=4)
+        self.assertNotIn("highres", net.tags, "meta tags are left out")
+        related = [t for t, _ in net.related(["tricorne"], 3)]
+        self.assertEqual(set(related), {"hat", "bloodborne", "coat"})
+        self.assertNotIn("cat", [t for t, _ in net.related(["hat"], 3)], "one mixed picture does not join them")
+
+    def test_danbooru_pairs_join_tags_the_pictures_never_showed_together(self):
+        docs = tag_world()
+        alone = tagnet.build(docs, dim=4)
+        site = tagnet.build(docs, dim=4, site_pairs={("tricorne", "nekomimi"): 1.0, ("tricorne", "lady_maria"): 0.8})
+        self.assertIn("lady_maria", site.tags, "a tag only the site knows joins the network")
+        before = float(alone.vectors[alone.index()["tricorne"]] @ alone.vectors[alone.index()["nekomimi"]])
+        after = float(site.vectors[site.index()["tricorne"]] @ site.vectors[site.index()["nekomimi"]])
+        self.assertGreater(after, before)
+
+    def test_discovery_finds_neighbours_not_searched_yet(self):
+        net = tagnet.build(tag_world(), dim=4)
+        liked = [["hat", "bloodborne"]] * 10
+        found = tagnet.discovery_tags(net, ["hat"], liked, 2, searched={"tricorne"}, blacklist=set())
+        self.assertNotIn("tricorne", found, "already searched")
+        self.assertNotIn("bloodborne", found, "on much of what is kept already")
+        self.assertIn("coat", found)
+        counts = {"coat": 9_000_000}
+        self.assertNotIn("coat", tagnet.discovery_tags(net, ["hat"], liked, 2, set(), set(), counts),
+                         "a tag on a great many posts is too vague")
+        self.assertEqual(tagnet.discovery_tags(net, ["hat"], liked, 2, set(), {"coat", "tricorne"}), [])
+
+    def test_tags_are_guessed_from_neighbours(self):
+        rng = np.random.default_rng(0)
+        a, b = pindb.normalized(rng.normal(size=(2, 16)))
+        tagged = pindb.normalized(np.vstack([a + 0.05 * rng.normal(size=(10, 16)), b + 0.05 * rng.normal(size=(10, 16))]))
+        tags = [["hat", "tricorne", "highres"]] * 10 + [["cat", "tail"]] * 10
+        [guess] = tagnet.guess_tags(pindb.normalized(a[None, :]), tagged, tags)
+        self.assertEqual(set(guess), {"hat", "tricorne"}, "the near ones' tags, no meta tags")
+        precision, recall = tagnet.guess_quality(tagged, tags, None)
+        self.assertGreater(precision, 0.9)
+        self.assertGreater(recall, 0.9)
+
+    def test_the_network_is_kept_and_training_guesses(self):
+        x, _ = two_tastes(n=12, dim=8)
+        docs = tag_world()
+        for i, vector in enumerate(x):
+            tags = "" if i == 0 else " ".join(docs[0] if i < 12 else docs[1])
+            image_id = pindb.add_image(self.db, kind="library" if i < 12 else "candidate", source="S", post_id=str(i),
+                                       local_path=f"/p{i}.png" if i < 12 else None, tags=tags)
+            self.db.execute("INSERT INTO embeddings VALUES (?, ?, ?)", (image_id, clip_vision.MODEL_NAME, pindb.to_blob(vector)))
+        self.db.commit()
+        with mock.patch("builtins.print"):
+            cli.train_tags(self.db, clip_vision.MODEL_NAME)
+        net = tagnet.load(self.db)
+        self.assertIn("tricorne", net.tags)
+        guessed = self.db.execute("SELECT guessed_tags FROM images WHERE tags = ''").fetchone()[0]
+        self.assertIn("tricorne", guessed.split(), "the untagged picture got its group's tags")
+        tagnet.mark_searched(self.db, ["hat", "hat", "coat"])
+        self.assertEqual(tagnet.searched(self.db), {"hat", "coat"})
+
+    def test_danbooru_is_asked_once_per_tag(self):
+        answer = {"related_tags": [{"tag": {"name": "tricorne"}, "cosine_similarity": 0.4},
+                                   {"tag": {"name": "hat"}, "cosine_similarity": 1.0}, {"tag": {}}]}
+        calls = []
+
+        def fake_get(url, limiter, headers=None):
+            calls.append(url)
+            return json.dumps(answer if "query=hat" in url else {"related_tags": []}).encode()
+
+        with mock.patch.object(boorus, "get", fake_get):
+            self.assertEqual(boorus.learn_related(self.db, ["hat", "nothing"], 5, log=lambda _: None), 2)
+            self.assertEqual(boorus.learn_related(self.db, ["hat", "nothing"], 5, log=lambda _: None), 0)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(tagnet.site_pairs(self.db), {("hat", "tricorne"): 0.4})
 
 
 class Library(TempEnv):

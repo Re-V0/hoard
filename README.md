@@ -48,6 +48,11 @@ the description too. The first search asks to download CLIP's
 tokenizer vocabulary (1.3 MB, MIT, checked against git's checksum of it
 at a fixed commit); the text half's weights are in the model file already.
 
+**Tags** (right-click → Tags) are the picture's own - or, for a picture from
+a folder, tags guessed from its closest tagged pictures - and the tags
+related to them. A click shows every picture with that tag, and **Look on
+the sites** searches for it.
+
 **The blacklist** (☰ → Blacklist) is B.LAIR_QT's - every site's tags and
 each site's own, shown as they are and changed in B.LAIR_QT - plus HOARD's
 own tags. Both keep pictures out when HOARD looks for them and off the
@@ -125,6 +130,8 @@ python3 -m hoard_ml fetch --source Danbooru --source Safebooru
 python3 -m hoard_ml sources            # the sites it knows
 python3 -m hoard_ml describe "a cat" --top 5   # search by words
 python3 -m hoard_ml fetch-described "a cat on a sofa" --source Safebooru
+python3 -m hoard_ml learn-tags         # which tags go with yours (Danbooru)
+python3 -m hoard_ml fetch --tag tricorne
 python3 -m hoard_ml embed
 python3 -m hoard_ml train
 python3 -m hoard_ml save ID --folder DIR   # an original into the library
@@ -178,6 +185,30 @@ previews (anything from before this was noted here).
    interest, leaves out copies of what you keep (cosine ≥ 0.95) and gives
    every fifth place to something less certain, so that it does not close
    in on itself.
+
+## The tag network
+
+`ml/hoard_ml/tagnet.py` learns which tags go together: how often two tags
+are on the same picture, as positive pointwise mutual information (with
+pairs seen only once or twice weighed down), factored into a vector per
+tag - GloVe's idea, for tags. Danbooru's related tags for the user's most
+typical ones (asked once per tag, a few each "Find new", kept) are added
+in, so that what one picture here says is weighed against the whole site.
+
+It is used where it adds something, measured on held-out pictures:
+
+- **Finding new tags.** A third of the searches of "Find new" go to tags
+  close to the user's most typical ones that HOARD has not searched yet,
+  and that are specific enough on the site (from bloodborne and hat:
+  tricorne, lady_maria). The rest repeat the usual tags less.
+- **Related tags** for a picture, under the right click.
+- **Tags for pictures without any** (from folders): the tags of the
+  closest tagged pictures in CLIP's space, kept when enough of them agree
+  and when they fit the others. Tried on pictures that have tags: about
+  57 % of the guessed tags are right and a third of the real ones are found.
+
+It does not judge taste: CLIP alone tells kept from not kept as well as
+CLIP and tags together (held-out AUC 0.95 both), so the score stays CLIP's.
 
 ## Data
 

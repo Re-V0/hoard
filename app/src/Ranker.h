@@ -77,4 +77,9 @@ Blacklist loadBlacklist(const QStringList &extra = {}, const QString &settingsPa
 
 bool isBlacklisted(const Pin &pin, const Blacklist &blacklist);
 
+// The tags closest to a picture's tags in the tag network - its own left
+// out - closest first. A rare tag weighs more than a common one, as in
+// tagnet.py's picture_vector().
+QStringList relatedTags(const TagNet &net, const QStringList &tags, int count);
+
 } // namespace Ranker

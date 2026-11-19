@@ -334,8 +334,20 @@ HOARD берёт изображения из библиотеки B.LAIR_QT и �
             <translation>Ни у одного изображения ещё нет вектора — их вычислит «Найти новые».</translation>
         </message>
         <message>
+            <source>Tag: %1</source>
+            <translation>Тег: %1</translation>
+        </message>
+        <message>
+            <source>Nothing here has this tag yet. “Look on the sites” searches for it.</source>
+            <translation>Здесь пока нет ничего с этим тегом. «Искать на сайтах» найдёт его.</translation>
+        </message>
+        <message>
             <source>Page %1 of %2</source>
             <translation>Страница %1 из %2</translation>
+        </message>
+        <message>
+            <source>Searches the chosen sites for this tag</source>
+            <translation>Ищет этот тег на выбранных сайтах</translation>
         </message>
         <message numerus="yes">
             <source>%n suggestion(s); taste model, interests: %1</source>
@@ -411,6 +423,14 @@ HOARD берёт изображения из библиотеки B.LAIR_QT и �
                 <numerusform>%n предложение; интересов: %1; на незнакомых изображениях модель вкуса отличает сохранённое от прочего в %2% случаев</numerusform>
                 <numerusform>%n предложения; интересов: %1; на незнакомых изображениях модель вкуса отличает сохранённое от прочего в %2% случаев</numerusform>
                 <numerusform>%n предложений; интересов: %1; на незнакомых изображениях модель вкуса отличает сохранённое от прочего в %2% случаев</numerusform>
+            </translation>
+        </message>
+        <message numerus="yes">
+            <source>%n picture(s) with this tag; “Look on the sites” finds more</source>
+            <translation>
+                <numerusform>%n изображение с этим тегом; «Искать на сайтах» найдёт ещё</numerusform>
+                <numerusform>%n изображения с этим тегом; «Искать на сайтах» найдёт ещё</numerusform>
+                <numerusform>%n изображений с этим тегом; «Искать на сайтах» найдёт ещё</numerusform>
             </translation>
         </message>
         <message>
@@ -536,6 +556,30 @@ HOARD берёт изображения из библиотеки B.LAIR_QT и �
         <message>
             <source>python3 could not be started: %1</source>
             <translation>Не удалось запустить python3: %1</translation>
+        </message>
+        <message>
+            <source>Tags (guessed)</source>
+            <translation>Теги (угаданные)</translation>
+        </message>
+        <message>
+            <source>Tags</source>
+            <translation>Теги</translation>
+        </message>
+        <message numerus="yes">
+            <source>…and %n more</source>
+            <translation>
+                <numerusform>…и ещё %n</numerusform>
+                <numerusform>…и ещё %n</numerusform>
+                <numerusform>…и ещё %n</numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>Related</source>
+            <translation>Похожие</translation>
+        </message>
+        <message>
+            <source>Goes with this picture's tags; a click shows it, and the sites can be searched for it</source>
+            <translation>Сочетается с тегами этого изображения; щелчок покажет его, и его можно поискать на сайтах</translation>
         </message>
         <message>
             <source>“%1” failed - details in the ML log.</source>

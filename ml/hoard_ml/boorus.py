@@ -31,7 +31,7 @@ from . import sources as sites
 
 SITE = "Danbooru"
 BASE = "https://danbooru.donmai.us"
-USER_AGENT = "hoard/0.4 (personal prototype)"
+USER_AGENT = "hoard/0.5 (personal prototype)"
 SKIPPED_EXTENSIONS = {"mp4", "webm", "zip", "swf", "mkv", "mov"}
 PREVIEW_SIZE = 360
 # How deep one search goes when the first pages hold nothing new.
@@ -147,7 +147,7 @@ def save_preview(url: str, source: str, post_id: str, headers: dict | None = Non
 
 def fetch_candidates(db, queries: int, per_query: int, ratings: set[str], blacklist_for,
                      chosen: list[sites.Source] | None = None, log=print, counts=None,
-                     searches: list[list[str]] | None = None) -> int:
+                     searches: list[list[str]] | None = None, discover: float = 1 / 3) -> int:
     """Searches the chosen sites for the user's most typical tags and stores
     the posts found, with their pictures. blacklist_for(name) gives a site's
     blacklist. Returns how many were added."""
@@ -155,7 +155,9 @@ def fetch_candidates(db, queries: int, per_query: int, ratings: set[str], blackl
     if searches is not None:
         return _fetch(db, searches, per_query, ratings, blacklist_for, chosen, log)
     kept = db.execute(
-        "SELECT tags FROM images WHERE kind = 'library' OR id IN (SELECT image_id FROM feedback WHERE verdict = 1)"
+        "SELECT CASE WHEN tags != '' THEN tags ELSE guessed_tags END FROM images"
+        " WHERE (kind = 'library' OR id IN (SELECT image_id FROM feedback WHERE verdict = 1))"
+        " AND id NOT IN (SELECT image_id FROM feedback WHERE verdict = -1)"
     ).fetchall()
     kept_tags = [row[0].split() for row in kept if row[0]]
     names = sorted({t for tags in kept_tags for t in tags})
@@ -170,8 +172,34 @@ def fetch_candidates(db, queries: int, per_query: int, ratings: set[str], blackl
             log(f"  {SITE} could not be asked ({error}); taking the most frequent tags")
             counts = {}
 
-    return _fetch(db, None, per_query, ratings, blacklist_for, chosen, log,
-                  lambda blacklist: [[t] for t in distinctive_tags(kept_tags, counts, blacklist, queries)])
+    # Part of the searches go to tags close to the user's taste in the tag
+    # network that HOARD has not searched yet: the rest would keep asking
+    # for the same few tags.
+    from . import tagnet
+    discoveries = []
+    net = tagnet.load(db)
+    wanted = int(round(queries * discover)) if net is not None else 0
+    if wanted:
+        global_blacklist = blacklist_for("")
+        seeds = distinctive_tags(kept_tags, counts, global_blacklist, 15)
+        options = tagnet.discovery_tags(net, seeds, kept_tags, wanted * 5, tagnet.searched(db), global_blacklist)
+        if counts:
+            try:
+                counts = {**counts, **tag_counts(options)}
+            except OSError:
+                pass
+            discoveries = tagnet.discovery_tags(net, seeds, kept_tags, wanted, tagnet.searched(db), global_blacklist,
+                                                counts)
+        else:
+            discoveries = options[:wanted]
+        if discoveries:
+            log("discovering: " + ", ".join(discoveries))
+
+    def plan(blacklist):
+        usual = distinctive_tags(kept_tags, counts, blacklist, queries - len(discoveries))
+        return [[t] for t in usual] + [[t] for t in discoveries if t.lower() not in blacklist]
+
+    return _fetch(db, None, per_query, ratings, blacklist_for, chosen, log, plan)
 
 
 def _fetch(db, searches, per_query, ratings, blacklist_for, chosen, log, searches_for_blacklist=None) -> int:
@@ -186,6 +214,8 @@ def _fetch(db, searches, per_query, ratings, blacklist_for, chosen, log, searche
         site_searches = searches if searches is not None else searches_for_blacklist(blacklist)
         site_searches = [s for s in site_searches if not ({t.lower() for t in s} & blacklist)]
         log(f"{source.name}: searching for " + ", ".join(" ".join(s) for s in site_searches))
+        from . import tagnet
+        tagnet.mark_searched(db, {t for s in site_searches for t in s})
         known = {row[0] for row in db.execute("SELECT post_id FROM images WHERE source = ?", (source.name,))}
         headers = source.headers(USER_AGENT)
 
@@ -225,3 +255,42 @@ def _fetch(db, searches, per_query, ratings, blacklist_for, chosen, log, searche
                     break
             log(f"  {tag}: {found} found, {new} new")
     return added
+
+
+def related_tags(tag: str, limit: int = 25) -> list[tuple[str, float]]:
+    """Danbooru's tags that go with `tag` across the whole site, with how
+    strongly (its cosine similarity, 0 to 1)."""
+    query = urllib.parse.urlencode({"query": tag, "limit": limit})
+    answer = json.loads(get(f"{BASE}/related_tag.json?{query}", API))
+    found = []
+    for entry in answer.get("related_tags", []) if isinstance(answer, dict) else []:
+        name = (entry.get("tag") or {}).get("name")
+        strength = entry.get("cosine_similarity")
+        if name and name != tag and isinstance(strength, (int, float)):
+            found.append((name, float(strength)))
+    return found
+
+
+def learn_related(db, tags: list[str], most: int, log=print) -> int:
+    """Asks Danbooru for the related tags of those not asked yet (at most
+    `most` this time). Returns how many tags were asked."""
+    known = {row[0] for row in db.execute("SELECT DISTINCT tag FROM related_tags")}
+    asked = 0
+    for tag in tags:
+        if tag in known:
+            continue
+        if asked == most:
+            break
+        try:
+            pairs = related_tags(tag)
+        except (OSError, ValueError) as error:
+            log(f"  {tag}: {error}")
+            continue
+        # A row even without pairs, so the tag is not asked again.
+        rows = pairs or [(tag, 0.0)]
+        db.executemany("INSERT OR REPLACE INTO related_tags (tag, other, strength, fetched_at) VALUES (?, ?, ?, ?)",
+                       [(tag, other, strength, pindb.now()) for other, strength in rows])
+        db.commit()
+        asked += 1
+        log(f"  {tag}: {len(pairs)} related")
+    return asked

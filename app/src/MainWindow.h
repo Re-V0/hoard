@@ -39,7 +39,7 @@ public:
     explicit MainWindow(const QString &databasePath, QWidget *parent = nullptr);
 
     // What the board shows; for the tests.
-    enum class Mode { Feed, Library, Liked, Similar, Search };
+    enum class Mode { Feed, Library, Liked, Similar, Search, Tag };
     Mode mode() const { return m_view.mode; }
     int page() const { return m_view.page; }
     int pageCount() const;
@@ -94,6 +94,8 @@ public slots:
     // time, CLIP's text half reads it; the vector is kept for the session.
     void searchByDescription(const QString &text);
     void showDescription(const QString &text, const std::vector<float> &vector);
+    // The pictures with a tag (their own or guessed), the best liked first.
+    void showTag(const QString &tag);
     void goBack();
     void nextPage();
     void previousPage();
@@ -118,7 +120,7 @@ private:
         Mode mode = Mode::Feed;
         int pin = -1; // for Similar
         int page = 0;
-        QString query; // for Search
+        QString query; // for Search: the description; for Tag: the tag
     };
 
     void display(const View &view, bool remember);

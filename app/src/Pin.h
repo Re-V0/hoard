@@ -7,7 +7,9 @@
 
 #pragma once
 
+#include <QHash>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 #include <vector>
 
@@ -21,6 +23,8 @@ struct Pin {
     QString thumbPath;
     QString postUrl;
     QString tags;
+    // For a picture without tags: guessed from its neighbours (tagnet.py).
+    QString guessedTags;
     QString rating;
     int width = 0;
     int height = 0;
@@ -45,6 +49,16 @@ struct Matrix {
     {
         data.insert(data.end(), values, values + dim);
     }
+};
+
+// The tag network ml/hoard_ml/tagnet.py builds: a unit vector per tag.
+struct TagNet {
+    QStringList tags;
+    Matrix vectors;
+    std::vector<float> counts; // pictures carrying each tag
+    QHash<QString, int> index;
+
+    bool isEmpty() const { return tags.isEmpty(); }
 };
 
 // The logistic regression ml/hoard_ml/taste.py trains:

@@ -333,8 +333,20 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
             <translation>Intet billede har en vektor endnu - “Find nye” beregner dem.</translation>
         </message>
         <message>
+            <source>Tag: %1</source>
+            <translation>Tag: %1</translation>
+        </message>
+        <message>
+            <source>Nothing here has this tag yet. “Look on the sites” searches for it.</source>
+            <translation>Intet her har dette tag endnu. “Søg på siderne” søger efter det.</translation>
+        </message>
+        <message>
             <source>Page %1 of %2</source>
             <translation>Side %1 af %2</translation>
+        </message>
+        <message>
+            <source>Searches the chosen sites for this tag</source>
+            <translation>Søger efter dette tag på de valgte sider</translation>
         </message>
         <message numerus="yes">
             <source>%n suggestion(s); taste model, interests: %1</source>
@@ -405,6 +417,13 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
             <translation>
                 <numerusform>%n forslag; interesser: %1; på ukendte billeder skelner smagsmodellen gemt fra andet i %2% af tilfældene</numerusform>
                 <numerusform>%n forslag; interesser: %1; på ukendte billeder skelner smagsmodellen gemt fra andet i %2% af tilfældene</numerusform>
+            </translation>
+        </message>
+        <message numerus="yes">
+            <source>%n picture(s) with this tag; “Look on the sites” finds more</source>
+            <translation>
+                <numerusform>%n billede med dette tag; “Søg på siderne” finder flere</numerusform>
+                <numerusform>%n billeder med dette tag; “Søg på siderne” finder flere</numerusform>
             </translation>
         </message>
         <message>
@@ -530,6 +549,29 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
         <message>
             <source>python3 could not be started: %1</source>
             <translation>python3 kunne ikke startes: %1</translation>
+        </message>
+        <message>
+            <source>Tags (guessed)</source>
+            <translation>Tags (gættet)</translation>
+        </message>
+        <message>
+            <source>Tags</source>
+            <translation>Tags</translation>
+        </message>
+        <message numerus="yes">
+            <source>…and %n more</source>
+            <translation>
+                <numerusform>…og %n mere</numerusform>
+                <numerusform>…og %n mere</numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>Related</source>
+            <translation>Beslægtede</translation>
+        </message>
+        <message>
+            <source>Goes with this picture's tags; a click shows it, and the sites can be searched for it</source>
+            <translation>Hører sammen med billedets tags; et klik viser det, og siderne kan gennemsøges efter det</translation>
         </message>
         <message>
             <source>“%1” failed - details in the ML log.</source>
