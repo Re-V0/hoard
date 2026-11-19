@@ -17,19 +17,52 @@
 namespace {
 
 // English is in the source; other languages come as translations built
-// into the binary.
+// into the binary. Installing again replaces the ones installed before.
 void installTranslations(QApplication &app, const QString &code)
 {
-    const QLocale locale(code);
-    auto *own = new QTranslator(&app);
-    if (own->load(locale, QStringLiteral("hoard"), QStringLiteral("_"), QStringLiteral(":/i18n"))) {
-        app.installTranslator(own);
-        // Qt's own texts too: the buttons of message boxes and dialogs.
-        auto *qt = new QTranslator(&app);
-        if (qt->load(locale, QStringLiteral("qtbase"), QStringLiteral("_"),
-                     QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
-            app.installTranslator(qt);
+    static QTranslator *own = nullptr;
+    static QTranslator *qt = nullptr;
+    for (QTranslator **old : {&own, &qt}) {
+        if (*old) {
+            QCoreApplication::removeTranslator(*old);
+            delete *old;
+            *old = nullptr;
+        }
     }
+    const QLocale locale(code);
+    own = new QTranslator(&app);
+    if (!own->load(locale, QStringLiteral("hoard"), QStringLiteral("_"), QStringLiteral(":/i18n"))) {
+        delete own;
+        own = nullptr;
+        return;
+    }
+    app.installTranslator(own);
+    // Qt's own texts too: the buttons of message boxes and dialogs.
+    qt = new QTranslator(&app);
+    if (qt->load(locale, QStringLiteral("qtbase"), QStringLiteral("_"), QLibraryInfo::path(QLibraryInfo::TranslationsPath))) {
+        app.installTranslator(qt);
+    } else {
+        delete qt;
+        qt = nullptr;
+    }
+}
+
+// A window in the language now chosen, where the last one was. Every text
+// of the window is made in its constructor, so a new window is the whole
+// change of language - without starting the program again.
+MainWindow *openWindow(QApplication &app, const QByteArray &geometry)
+{
+    auto *window = new MainWindow(PinStore::defaultPath());
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    if (!geometry.isEmpty())
+        window->restoreGeometry(geometry);
+    QObject::connect(window, &MainWindow::languageChanged, &app, [&app, window]() {
+        installTranslations(app, Library::effectiveLanguage());
+        openWindow(app, window->saveGeometry());
+        window->close();
+    });
+    window->show();
+    return window;
 }
 
 } // namespace
@@ -47,7 +80,6 @@ int main(int argc, char **argv)
     installTranslations(app, Library::effectiveLanguage());
     Library::applyTheme();
 
-    MainWindow window(PinStore::defaultPath());
-    window.show();
+    openWindow(app, {});
     return app.exec();
 }

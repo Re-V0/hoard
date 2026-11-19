@@ -17,8 +17,10 @@ kind - a .py file with build_search_request() and parse_response() - so the
 same plugin serves both programs.
 """
 
+import base64
 import importlib.util
 import json
+import re
 import urllib.parse
 import xml.etree.ElementTree as ElementTree
 from dataclasses import dataclass, field
@@ -27,10 +29,12 @@ from pathlib import Path
 
 from . import paths
 
-FLAVORS = ("danbooru", "gelbooru", "moebooru", "e621", "philomena", "python")
-# B.LAIR_QT has these too; HOARD does not speak them yet.
-UNSUPPORTED = ("gelbooru-html", "shimmie", "szurubooru")
+FLAVORS = ("danbooru", "gelbooru", "gelbooru-html", "moebooru", "e621", "philomena", "shimmie", "szurubooru",
+           "python")
 PHILOMENA_MAX_PER_PAGE = 50
+SHIMMIE_MAX_PER_PAGE = 100
+# A gelbooru-html listing page holds this many posts, whatever is asked.
+GELBOORU_HTML_PER_PAGE = 20
 
 
 class SourceError(Exception):
@@ -122,7 +126,9 @@ def find(name: str, sources: list[Source] | None = None) -> Source:
 # --- ratings -------------------------------------------------------------
 
 _RATINGS = {"g": "g", "general": "g", "s": "s", "safe": "s", "sensitive": "s",
-            "q": "q", "questionable": "q", "e": "e", "explicit": "e"}
+            "q": "q", "questionable": "q", "e": "e", "explicit": "e",
+            # Szurubooru's three.
+            "sketchy": "q", "unsafe": "e"}
 
 
 def rating(value) -> str:
@@ -131,13 +137,15 @@ def rating(value) -> str:
 
 # --- the engines ---------------------------------------------------------
 
-def _search_url(source: Source, tags: list[str], page: int, limit: int) -> str:
+def _request(source: Source, tags: list[str], page: int, limit: int) -> tuple[str, dict]:
+    """The address that asks a site for a page of posts, and any headers it
+    needs - as B.LAIR_QT's sources/*.cpp build them."""
     base, joined = source.base_url, " ".join(tags)
     if source.flavor == "danbooru":
         query = {"tags": joined, "page": page, "limit": limit}
         if source.api_key and source.user_id:
             query |= {"login": source.user_id, "api_key": source.api_key}
-        return f"{base}/posts.json?{urllib.parse.urlencode(query)}"
+        return f"{base}/posts.json?{urllib.parse.urlencode(query)}", {}
     if source.flavor == "gelbooru":
         query = {"page": "dapi", "s": "post", "q": "index", "json": 1, "tags": joined,
                  "pid": max(0, page - 1), "limit": limit}
@@ -145,22 +153,44 @@ def _search_url(source: Source, tags: list[str], page: int, limit: int) -> str:
             query["api_key"] = source.api_key
         if source.user_id:
             query["user_id"] = source.user_id
-        return f"{base}/index.php?{urllib.parse.urlencode(query)}"
+        return f"{base}/index.php?{urllib.parse.urlencode(query)}", {}
+    if source.flavor == "gelbooru-html":
+        # No API: the listing page itself. An empty search lists nothing,
+        # "all" everything.
+        query = {"page": "post", "s": "list", "tags": joined.strip() or "all",
+                 "pid": max(0, page - 1) * GELBOORU_HTML_PER_PAGE}
+        return f"{base}/index.php?{urllib.parse.urlencode(query)}", {}
     if source.flavor == "moebooru":
-        return f"{base}/post.json?{urllib.parse.urlencode({'tags': joined, 'page': page, 'limit': limit})}"
+        return f"{base}/post.json?{urllib.parse.urlencode({'tags': joined, 'page': page, 'limit': limit})}", {}
     if source.flavor == "e621":
         query = {"tags": joined, "page": page, "limit": limit}
         if source.api_key and source.user_id:
             query |= {"login": source.user_id, "api_key": source.api_key}
-        return f"{base}/posts.json?{urllib.parse.urlencode(query)}"
+        return f"{base}/posts.json?{urllib.parse.urlencode(query)}", {}
     if source.flavor == "philomena":
         # Philomena's tags have spaces where boorus have underscores.
         words = ", ".join(t.replace("_", " ") for t in tags) or "*"
         query = {"q": words, "page": page, "per_page": min(limit, PHILOMENA_MAX_PER_PAGE)}
         if source.api_key:
             query["key"] = source.api_key
-        return f"{base}/api/v1/json/search/images?{urllib.parse.urlencode(query)}"
-    raise SourceError(f"{source.name}: HOARD cannot search {source.flavor} sites yet")
+        return f"{base}/api/v1/json/search/images?{urllib.parse.urlencode(query)}", {}
+    if source.flavor == "shimmie":
+        query = {"q": "api/danbooru/find_posts", "tags": joined, "page": max(1, page),
+                 "limit": min(limit, SHIMMIE_MAX_PER_PAGE)}
+        return f"{base}/index.php?{urllib.parse.urlencode(query)}", {}
+    if source.flavor == "szurubooru":
+        query = {"query": joined, "offset": max(0, (page - 1) * limit), "limit": limit}
+        # The API wants this on every request.
+        headers = {"Accept": "application/json"}
+        if source.api_key and source.user_id:
+            token = base64.b64encode(f"{source.user_id}:{source.api_key}".encode()).decode()
+            headers["Authorization"] = f"Token {token}"
+        return f"{base}/api/posts/?{urllib.parse.urlencode(query)}", headers
+    raise SourceError(f"{source.name}: HOARD cannot search {source.flavor} sites")
+
+
+def _search_url(source: Source, tags: list[str], page: int, limit: int) -> str:
+    return _request(source, tags, page, limit)[0]
 
 
 def _danbooru(o: dict, base: str) -> Post:
@@ -235,8 +265,89 @@ def _philomena(o: dict, base: str) -> Post:
                 post_url=f"{base}/images/{o.get('id')}")
 
 
+def _shimmie(a: dict, base: str) -> Post:
+    # The API has no ratings or scores: "?" and 0.
+    file_url = a.get("file_url", "")
+    ext = Path(a.get("file_name", "")).suffix.lstrip(".").lower()
+    return Post(id=a.get("id", ""), tags=unescape(a.get("tags", "")).split(),
+                rating="" if a.get("rating") == "?" else rating(a.get("rating")),
+                score=int(float(a.get("score") or 0)), width=int(float(a.get("width") or 0)),
+                height=int(float(a.get("height") or 0)), preview_url=a.get("preview_url") or file_url,
+                file_url=file_url, source_url=a.get("source", ""), post_url=f"{base}/index.php?q=post/view/{a.get('id')}",
+                extra={"ext": ext} if ext else {})
+
+
+def _szurubooru(o: dict, base: str) -> Post:
+    root = base.rstrip("/") + "/"
+    tags = [(t.get("names") or [""])[0] for t in o.get("tags") or [] if t.get("names")]
+    content, thumb = o.get("contentUrl") or "", o.get("thumbnailUrl") or ""
+    file_url = urllib.parse.urljoin(root, content) if content else ""
+    return Post(id=str(o.get("id", "")), tags=tags, rating=rating(o.get("safety")), score=int(o.get("score") or 0),
+                width=int(o.get("canvasWidth") or 0), height=int(o.get("canvasHeight") or 0),
+                preview_url=urllib.parse.urljoin(root, thumb) if thumb else file_url, file_url=file_url,
+                source_url=o.get("source") or "", post_url=f"{base}/post/{o.get('id')}")
+
+
+_HTML_LINK = re.compile(r"""<a\b[^>]*href\s*=\s*["'][^"']*s=view&(?:amp;)?id=(\d+)[^"']*["'][^>]*>\s*(<img\b[^>]*>)""",
+                        re.IGNORECASE)
+
+
+def _attribute(tag: str, name: str) -> str:
+    match = re.search(rf"""\b{name}\s*=\s*("([^"]*)"|'([^']*)')""", tag, re.IGNORECASE)
+    if not match:
+        return ""
+    return match.group(2) if match.group(2) is not None else match.group(3)
+
+
+def image_for_thumbnail(thumbnail: str) -> str:
+    """".../thumbnails/<dir>/thumbnail_<name>" -> ".../images/<dir>/<name>",
+    as B.LAIR_QT's GelbooruHtmlSource derives it; booru.org keeps its images
+    on another host."""
+    parts = urllib.parse.urlsplit(thumbnail)
+    match = re.match(r"^(.*?)/thumbnails/+(\d+)/thumbnail_([^/]+)$", parts.path)
+    if not match:
+        return ""
+    if parts.hostname == "thumbs.booru.org":
+        return urllib.parse.urlunsplit((parts.scheme, "img.booru.org",
+                                        f"{match.group(1)}//images/{match.group(2)}/{match.group(3)}", "", ""))
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc,
+                                    f"{match.group(1)}/images/{match.group(2)}/{match.group(3)}", "", ""))
+
+
+def _gelbooru_html(page: str, base: str) -> list[Post]:
+    posts, seen = [], set()
+    root = base.rstrip("/") + "/"
+    for post_id, image in _HTML_LINK.findall(page):
+        src = unescape(_attribute(image, "src"))
+        if not src or post_id in seen:
+            continue
+        seen.add(post_id)
+        preview = urllib.parse.urljoin(root, src)
+        tags, score, grade = [], 0, ""
+        # " tag tag  score:0 rating:Safe"
+        for word in unescape(_attribute(image, "title")).split():
+            if word.startswith("score:"):
+                score = int(word[6:]) if word[6:].lstrip("-").isdigit() else 0
+            elif word.startswith("rating:"):
+                grade = rating(word[7:])
+            else:
+                tags.append(word)
+        posts.append(Post(id=post_id, tags=tags, rating=grade, score=score, preview_url=preview,
+                          file_url=image_for_thumbnail(preview),
+                          post_url=f"{base}/index.php?page=post&s=view&id={post_id}"))
+    return posts
+
+
 def parse(source: Source, body: bytes) -> list[Post]:
     base = source.base_url
+    if source.flavor == "gelbooru-html":
+        return _gelbooru_html(body.decode("utf-8", "replace"), base)
+    if source.flavor == "shimmie":
+        text = body.strip()
+        if not text.startswith(b"<"):
+            return []
+        return [_shimmie(dict(e.attrib), base) for e in ElementTree.fromstring(text).iter("post")
+                if e.get("id") and e.get("file_url")]
     if source.flavor == "gelbooru":
         text = body.strip()
         # Some mirrors ignore json=1 and answer with XML.
@@ -258,7 +369,9 @@ def parse(source: Source, body: bytes) -> list[Post]:
         return [_e621(o, base) for o in data.get("posts", [])]
     if source.flavor == "philomena":
         return [_philomena(o, base) for o in data.get("images", [])]
-    raise SourceError(f"{source.name}: HOARD cannot read {source.flavor} sites yet")
+    if source.flavor == "szurubooru":
+        return [_szurubooru(o, base) for o in data.get("results", [])]
+    raise SourceError(f"{source.name}: HOARD cannot read {source.flavor} sites")
 
 
 # --- plugins -------------------------------------------------------------
@@ -298,5 +411,6 @@ def search(source: Source, tags: list[str], page: int, limit: int, get) -> list[
         return [_plugin_post(d) for d in plugin.parse_response(body.decode("utf-8", "replace"), source.base_url)
                 if d.get("id") and d.get("file_url")]
     if not source.supported:
-        raise SourceError(f"{source.name}: HOARD cannot search {source.flavor} sites yet")
-    return parse(source, get(_search_url(source, tags, page, limit), {}))
+        raise SourceError(f"{source.name}: HOARD cannot search {source.flavor} sites")
+    url, headers = _request(source, tags, page, limit)
+    return parse(source, get(url, headers))

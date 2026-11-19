@@ -25,6 +25,13 @@
             </translation>
         </message>
         <message numerus="yes">
+            <source>%n suggestion(s); interests: %1; the taste model tells kept from not kept %2% of the time on pictures it did not learn from</source>
+            <translation>
+                <numerusform>%n suggestion; interests: %1; the taste model tells kept from not kept %2% of the time on pictures it did not learn from</numerusform>
+                <numerusform>%n suggestions; interests: %1; the taste model tells kept from not kept %2% of the time on pictures it did not learn from</numerusform>
+            </translation>
+        </message>
+        <message numerus="yes">
             <source>%n picture(s)</source>
             <translation>
                 <numerusform>%n picture</numerusform>

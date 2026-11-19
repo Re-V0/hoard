@@ -62,6 +62,15 @@ terms of the licence, but HOARD keeps to them:
   others, whose names are their authors'), and the engines' request and
   answer formats, rewritten in Python.
 
+## The Flatpak
+
+The Flatpak manifest (`packaging/flatpak/`) bundles PyTorch (CPU build,
+BSD-3-Clause), NumPy (BSD-3-Clause), Pillow (MIT-CMU), regex (Apache-2.0),
+SymPy, mpmath, NetworkX, Jinja2, MarkupSafe and fsspec (BSD-3-Clause),
+filelock (Unlicense) and typing_extensions (PSF-2.0), installed from their
+published wheels; each keeps its licence files in its `.dist-info` folder
+inside the bundle. CLIP's weights and vocabulary are not bundled.
+
 ## Libraries used, not shipped
 
 | | Licence |

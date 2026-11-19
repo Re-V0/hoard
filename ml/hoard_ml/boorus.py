@@ -31,7 +31,7 @@ from . import sources as sites
 
 SITE = "Danbooru"
 BASE = "https://danbooru.donmai.us"
-USER_AGENT = "hoard/0.3 (personal prototype)"
+USER_AGENT = "hoard/0.4 (personal prototype)"
 SKIPPED_EXTENSIONS = {"mp4", "webm", "zip", "swf", "mkv", "mov"}
 PREVIEW_SIZE = 360
 # How deep one search goes when the first pages hold nothing new.
@@ -146,11 +146,14 @@ def save_preview(url: str, source: str, post_id: str, headers: dict | None = Non
 
 
 def fetch_candidates(db, queries: int, per_query: int, ratings: set[str], blacklist_for,
-                     chosen: list[sites.Source] | None = None, log=print, counts=None) -> int:
+                     chosen: list[sites.Source] | None = None, log=print, counts=None,
+                     searches: list[list[str]] | None = None) -> int:
     """Searches the chosen sites for the user's most typical tags and stores
     the posts found, with their pictures. blacklist_for(name) gives a site's
     blacklist. Returns how many were added."""
     chosen = chosen if chosen is not None else [sites.find(SITE)]
+    if searches is not None:
+        return _fetch(db, searches, per_query, ratings, blacklist_for, chosen, log)
     kept = db.execute(
         "SELECT tags FROM images WHERE kind = 'library' OR id IN (SELECT image_id FROM feedback WHERE verdict = 1)"
     ).fetchall()
@@ -167,27 +170,36 @@ def fetch_candidates(db, queries: int, per_query: int, ratings: set[str], blackl
             log(f"  {SITE} could not be asked ({error}); taking the most frequent tags")
             counts = {}
 
+    return _fetch(db, None, per_query, ratings, blacklist_for, chosen, log,
+                  lambda blacklist: [[t] for t in distinctive_tags(kept_tags, counts, blacklist, queries)])
+
+
+def _fetch(db, searches, per_query, ratings, blacklist_for, chosen, log, searches_for_blacklist=None) -> int:
+    """Asks each chosen site each search (a list of tags) and stores what
+    is new; searches_for_blacklist(blacklist) works them out per site."""
     added = 0
     for source in chosen:
-        if source.flavor != "python" and not source.supported:
-            log(f"{source.name}: HOARD cannot search {source.flavor} sites yet; skipped")
+        if not source.supported:
+            log(f"{source.name}: HOARD cannot search {source.flavor} sites; skipped")
             continue
         blacklist = blacklist_for(source.name)
-        tags = distinctive_tags(kept_tags, counts, blacklist, queries)
-        log(f"{source.name}: searching for " + ", ".join(tags))
+        site_searches = searches if searches is not None else searches_for_blacklist(blacklist)
+        site_searches = [s for s in site_searches if not ({t.lower() for t in s} & blacklist)]
+        log(f"{source.name}: searching for " + ", ".join(" ".join(s) for s in site_searches))
         known = {row[0] for row in db.execute("SELECT post_id FROM images WHERE source = ?", (source.name,))}
         headers = source.headers(USER_AGENT)
 
         def fetch(url, extra_headers, source=source, headers=headers):
             return get(url, limiter_for(url, "api"), {**headers, **extra_headers})
 
-        for tag in tags:
+        for search in site_searches:
+            tag = " ".join(search)
             # Further pages while the first ones hold only what is known:
             # "Find new" again finds new pictures, not the same ones.
             new = found = 0
             for page in range(1, MAX_PAGES + 1):
                 try:
-                    posts = sites.search(source, [tag], page, per_query, fetch)
+                    posts = sites.search(source, search, page, per_query, fetch)
                 except (OSError, ValueError, sites.SourceError) as error:
                     log(f"  {tag}: {error}")
                     break

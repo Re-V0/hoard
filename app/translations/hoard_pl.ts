@@ -210,10 +210,6 @@ Wskaż folder z obrazami, które lubisz: HOARD nauczy się na nich twojego gustu
             <translation>Zapis do %1 i do biblioteki B.LAIR_QT</translation>
         </message>
         <message>
-            <source>The language changes when HOARD starts again. Restart it now?</source>
-            <translation>Język zmieni się po ponownym uruchomieniu HOARD. Uruchomić teraz?</translation>
-        </message>
-        <message>
             <source>Nothing to show yet.
 
 Click “Find new” to look for pictures like the ones in your library.</source>
@@ -346,6 +342,10 @@ Kliknij „Pobierz nowe”, żeby znaleźć obrazy podobne do twojej biblioteki.
             </translation>
         </message>
         <message>
+            <source>The language changes when the current task is done.</source>
+            <translation>Język zmieni się, gdy skończy się bieżące zadanie.</translation>
+        </message>
+        <message>
             <source>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;A board of pictures that learns your taste from your B.LAIR_QT library and finds more like them on booru sites.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</source>
             <translation>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;Tablica obrazów, która uczy się twojego gustu z biblioteki B.LAIR_QT i znajduje podobne na stronach booru.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</translation>
         </message>
@@ -372,6 +372,22 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Bib
         <message>
             <source>Page %1 of %2</source>
             <translation>Strona %1 z %2</translation>
+        </message>
+        <message>
+            <source>Look on the sites</source>
+            <translation>Szukaj na stronach</translation>
+        </message>
+        <message>
+            <source>Searches the chosen sites for the tags closest to the description and adds what fits</source>
+            <translation>Szuka na wybranych stronach po tagach najbliższych opisowi i dodaje to, co pasuje</translation>
+        </message>
+        <message numerus="yes">
+            <source>%n suggestion(s); interests: %1; the taste model tells kept from not kept %2% of the time on pictures it did not learn from</source>
+            <translation>
+                <numerusform>%n propozycja; zainteresowania: %1; na nieznanych obrazach model gustu odróżnia zachowane od pozostałych w %2% przypadków</numerusform>
+                <numerusform>%n propozycje; zainteresowania: %1; na nieznanych obrazach model gustu odróżnia zachowane od pozostałych w %2% przypadków</numerusform>
+                <numerusform>%n propozycji; zainteresowania: %1; na nieznanych obrazach model gustu odróżnia zachowane od pozostałych w %2% przypadków</numerusform>
+            </translation>
         </message>
         <message>
             <source>First the picture you clicked, then the most alike</source>
@@ -631,6 +647,10 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Bib
             <translation>Wybierz…</translation>
         </message>
         <message>
+            <source>optional</source>
+            <translation>opcjonalnie</translation>
+        </message>
+        <message>
             <source>Name</source>
             <translation>Nazwa</translation>
         </message>
@@ -641,6 +661,18 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Bib
         <message>
             <source>Plugin</source>
             <translation>Plugin</translation>
+        </message>
+        <message>
+            <source>Login or user ID</source>
+            <translation>Login lub ID użytkownika</translation>
+        </message>
+        <message>
+            <source>API key</source>
+            <translation>Klucz API</translation>
+        </message>
+        <message>
+            <source>For sites that want an account, such as gelbooru.com or e621. Kept like B.LAIR_QT keeps it: in %1, readable by you.</source>
+            <translation>Dla stron, które wymagają konta, np. gelbooru.com albo e621. Przechowywane tak jak w B.LAIR_QT: w %1, czytelne dla ciebie.</translation>
         </message>
         <message>
             <source>Python (*.py)</source>

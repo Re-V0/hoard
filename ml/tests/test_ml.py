@@ -10,6 +10,7 @@ transformer is tested with random weights, the booru client with canned
 answers. Run from ml/:  python3 -I -m unittest discover -s tests"""
 
 import argparse
+import base64
 import gzip
 import io
 import json
@@ -32,7 +33,7 @@ import torch
 from PIL import Image
 
 from hoard_ml import __main__ as cli
-from hoard_ml import boorus, clip_text, clip_vision, library, saving, sources, taste
+from hoard_ml import boorus, clip_text, clip_vision, library, paths, saving, sources, taste
 from hoard_ml import db as pindb
 
 
@@ -70,7 +71,7 @@ class Database(TempEnv):
 
     def test_schema_applies_again(self):
         pindb.connect().close()
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 2)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 3)
 
     def test_a_first_version_file_gets_the_new_columns(self):
         old = self.dir / "old.sqlite3"
@@ -112,6 +113,23 @@ def two_tastes(n=200, dim=32, seed=1):
 
 
 class TasteModel(unittest.TestCase):
+    def test_auc(self):
+        self.assertEqual(taste.auc(np.array([0.9, 0.8, 0.1, 0.2]), np.array([1, 1, 0, 0])), 1.0)
+        self.assertEqual(taste.auc(np.array([0.1, 0.9]), np.array([1, 0])), 0.0)
+        self.assertEqual(taste.auc(np.array([0.5, 0.5]), np.array([1, 0])), 0.5, "a tie counts half")
+        self.assertTrue(np.isnan(taste.auc(np.array([0.5]), np.array([1]))))
+
+    def test_held_out_scores_what_it_did_not_see(self):
+        x, y = two_tastes(n=60, dim=16)
+        auc, accuracy = taste.held_out(x, y)
+        self.assertGreater(auc, 0.9)
+        self.assertGreater(accuracy, 0.8)
+        rng = np.random.default_rng(3)
+        noise = pindb.normalized(rng.normal(size=(120, 16)))
+        labels = np.r_[np.ones(60), np.zeros(60)]
+        self.assertLess(taste.held_out(noise, labels)[0], 0.7, "random labels cannot be learned")
+        self.assertIsNone(taste.held_out(x[:3], y[:3]), "too few to split")
+
     def test_learns_to_tell_the_groups_apart(self):
         x, y = two_tastes()
         model = taste.train_logistic(x, y)
@@ -368,9 +386,51 @@ class Text(TempEnv):
             clip_text.fetch_vocab(progress=lambda _: None)
         self.assertFalse(clip_text.vocab_path().exists())
 
+    def test_a_description_finds_tags(self):
+        vectors = {"cat": np.array([1.0, 0.0]), "dog": np.array([0.0, 1.0]), "highres": np.array([1.0, 0.0]),
+                   "cat_ears": np.array([0.9, 0.1]), "gore": np.array([1.0, 0.0])}
+        found = clip_text.closest_tags(np.array([1.0, 0.0]), vectors, 2, {"gore"})
+        self.assertEqual(found, ["cat", "cat_ears"], "no meta tags, nothing blacklisted")
+        self.assertEqual(clip_text.searches_for(["cat", "cat_ears", "dog"], 4),
+                         [["cat", "cat_ears"], ["cat"], ["cat_ears"], ["dog"]])
+        self.assertEqual(clip_text.searches_for(["cat"], 4), [["cat"]])
+        self.assertEqual(clip_text.tag_phrase("long_hair"), "a picture of long hair")
+
+    def test_tag_vectors_are_kept(self):
+        vocab = self.fake_vocab()
+        model = clip_text.TextTransformer(vocab_size=600, width=64, layers=1, heads=1, output_dim=8).eval()
+        torch.manual_seed(0)
+        with torch.no_grad():
+            for parameter in model.parameters():
+                parameter.normal_(0, 0.2)
+        tokenizer = clip_text.Tokenizer(vocab)
+        cache = self.dir / "tags.npz"
+        first = clip_text.tag_vectors(model, tokenizer, ["cat", "hat"], cache)
+        with mock.patch.object(clip_text, "embed", side_effect=AssertionError("worked out again")):
+            again = clip_text.tag_vectors(model, tokenizer, ["hat", "cat"], cache)
+        self.assertTrue(np.allclose(first["cat"], again["cat"]))
+        more = clip_text.tag_vectors(model, tokenizer, ["cat", "bat"], cache)
+        self.assertEqual(sorted(more), ["bat", "cat"])
+
+    def test_describe_keeps_serving(self):
+        vocab = self.fake_vocab()
+        model = clip_text.TextTransformer(vocab_size=600, width=64, layers=1, heads=1, output_dim=8)
+        with torch.no_grad():
+            for parameter in model.parameters():
+                parameter.normal_(0, 0.2)
+        out = io.StringIO()
+        with mock.patch.object(clip_text, "vocab_path", return_value=vocab), \
+                mock.patch.object(clip_text, "load_model", return_value=model.eval()), \
+                mock.patch("sys.stdin", io.StringIO("a cat\n\nthe cat\n")), mock.patch("sys.stdout", out):
+            cli.cmd_describe(argparse.Namespace(text="", top=0, serve=True), self.db)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[0], "ready")
+        self.assertEqual([l.split(":")[0] for l in lines[1:]], ["vector", "vector"], "an empty line is skipped")
+        self.assertEqual(len(lines[1].split()) - 1, 8)
+
     def test_describe_asks_for_the_vocabulary_first(self):
         with mock.patch("builtins.print"), self.assertRaises(SystemExit) as stop:
-            cli.cmd_describe(argparse.Namespace(text="a cat", top=0), self.db)
+            cli.cmd_describe(argparse.Namespace(text="a cat", top=0, serve=False), self.db)
         self.assertEqual(stop.exception.code, 3)
 
 
@@ -440,6 +500,23 @@ class Library(TempEnv):
         with self.assertRaises(SystemExit) as stop:
             self.run_import(folder=str(self.dir / "missing"))
         self.assertNotEqual(stop.exception.code, 0)
+
+    def test_blairqts_files_are_found_wherever_it_keeps_them(self):
+        home = self.dir / "home"
+        flatpak = home / ".var/app/io.gitlab.re_v0.blairqt/data/blairqt"
+        flatpak.mkdir(parents=True)
+        env = {"HOME": str(home), "XDG_DATA_HOME": str(home / ".local/share")}
+        with mock.patch.dict(os.environ, env):
+            os.environ.pop("HOST_XDG_DATA_HOME", None)
+            self.assertEqual(paths.blairqt_library(), flatpak / "blairqt/library.sqlite3", "B.LAIR_QT as a Flatpak")
+            (home / ".local/share/blairqt").mkdir(parents=True)
+            self.assertEqual(paths.blairqt_library(), home / ".local/share/blairqt/blairqt/library.sqlite3",
+                             "its own folder first")
+            host = self.dir / "host"
+            (host / "blairqt").mkdir(parents=True)
+            with mock.patch.dict(os.environ, {"HOST_XDG_DATA_HOME": str(host)}):
+                self.assertEqual(paths.blairqt_library(), host / "blairqt/blairqt/library.sqlite3",
+                                 "from inside HOARD's Flatpak, the host's")
 
     def test_reads_the_blacklist(self):
         conf = self.dir / "blairqt.conf"
@@ -732,7 +809,7 @@ class Sites(TempEnv):
                                        {"name": "B", "flavor": "gelbooru", "baseUrl": "https://b"}]))
         blairqt = self.dir / "blairqt.json"
         blairqt.write_text(json.dumps([{"name": "B", "flavor": "moebooru", "baseUrl": "https://b2"},
-                                       {"name": "Odd", "flavor": "gelbooru-html", "baseUrl": "https://o"}]))
+                                       {"name": "Odd", "flavor": "sankaku", "baseUrl": "https://o"}]))
         own = self.dir / "own.json"
         own.write_text(json.dumps([{"name": "Mine", "flavor": "python", "baseUrl": "https://m",
                                     "scriptPath": "/p.py"}, {"broken": True}]))
@@ -785,6 +862,43 @@ class Sites(TempEnv):
         self.assertIn("q=blue+eyes", sources._search_url(derpi, ["blue_eyes"], 1, 100))
         self.assertIn("per_page=50", sources._search_url(derpi, ["a"], 1, 100))
 
+    def test_shimmie_szurubooru_and_scraped_gelbooru(self):
+        shimmie = sources.Source("Shim", "shimmie", "https://shim.example")
+        xml = (b'<?xml version="1.0"?><posts><post id="3" tags="a &amp; b" rating="?" score="0" width="10" '
+               b'height="20" file_url="https://cdn/ab/cd/md5" file_name="pic.PNG" preview_url="https://cdn/t/3.jpg"/>'
+               b'<post id="4"/></posts>')
+        [p] = sources.parse(shimmie, xml)
+        self.assertEqual((p.id, p.tags, p.rating, p.preview_url), ("3", ["a", "&", "b"], "", "https://cdn/t/3.jpg"))
+        self.assertEqual(json.loads(p.meta())["ext"], "png", "the extension comes from the file's name")
+        url, _ = sources._request(shimmie, ["a"], 2, 500)
+        self.assertIn("q=api%2Fdanbooru%2Ffind_posts", url)
+        self.assertIn("limit=100", url)
+
+        szuru = sources.Source("Szuru", "szurubooru", "https://host/booru", api_key="k", user_id="u")
+        answer = {"results": [{"id": 9, "tags": [{"names": ["cat", "neko"]}, {"names": []}], "safety": "sketchy",
+                               "contentUrl": "data/posts/9.png", "thumbnailUrl": "data/thumbs/9.jpg",
+                               "canvasWidth": 4, "canvasHeight": 3}]}
+        [z] = sources.parse(szuru, json.dumps(answer).encode())
+        self.assertEqual((z.tags, z.rating), (["cat"], "q"))
+        self.assertEqual(z.file_url, "https://host/booru/data/posts/9.png", "relative to the instance, subpath kept")
+        url, headers = sources._request(szuru, ["cat"], 3, 10)
+        self.assertIn("offset=20", url)
+        self.assertEqual(headers["Accept"], "application/json")
+        self.assertEqual(headers["Authorization"], "Token " + base64.b64encode(b"u:k").decode())
+
+        html = sources.Source("Scraped", "gelbooru-html", "https://x.booru.org")
+        page = ('<div><a id="p1" href="index.php?page=post&amp;s=view&amp;id=11">'
+                '<img src="//thumbs.booru.org/x/thumbnails//22/thumbnail_abc.jpg" title=" cat hat  score:3 rating:Safe"></a>'
+                '<a href="index.php?page=post&s=view&id=11"><img src="other.jpg"></a>'
+                "<a href='index.php?page=post&s=view&id=12'><img src='/thumbnails/7/thumbnail_d.png'></a></div>").encode()
+        posts = sources.parse(html, page)
+        self.assertEqual([p.id for p in posts], ["11", "12"], "a post once")
+        self.assertEqual((posts[0].tags, posts[0].score, posts[0].rating), (["cat", "hat"], 3, "s"))
+        self.assertEqual(posts[0].file_url, "https://img.booru.org/x//images/22/abc.jpg")
+        self.assertEqual(posts[1].file_url, "https://x.booru.org/images/7/d.png")
+        self.assertIn("pid=40", sources._request(html, ["cat"], 3, 99)[0])
+        self.assertIn("tags=all", sources._request(html, [], 1, 20)[0])
+
     def test_a_blairqt_plugin_works(self):
         plugin = self.dir / "plugin.py"
         plugin.write_text(
@@ -805,7 +919,7 @@ class Sites(TempEnv):
         self.assertEqual((p.id, p.tags, p.file_url), ("4", ["a", "b"], "https://m/4.png"))
         self.assertEqual(calls, [("https://m/api?q=cat&p=2", {"X-Test": "1"})])
         with self.assertRaises(sources.SourceError):
-            sources.search(sources.Source("Odd", "gelbooru-html", "https://o"), ["a"], 1, 5, get)
+            sources.search(sources.Source("Odd", "sankaku", "https://o"), ["a"], 1, 5, get)
 
 
 class Training(TempEnv):
@@ -834,9 +948,10 @@ class Training(TempEnv):
         self.db.commit()
         with mock.patch("builtins.print"):
             cli.cmd_train(None, self.db)
-        weights, bias, positives = self.db.execute("SELECT weights, bias, positives FROM taste").fetchone()
+        weights, bias, positives, auc = self.db.execute("SELECT weights, bias, positives, auc FROM taste").fetchone()
         self.assertEqual(len(pindb.from_blob(weights)), 8)
         self.assertEqual(positives, 40)
+        self.assertGreater(auc, 0.9, "two clear tastes are told apart on unseen pictures too")
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM clusters").fetchone()[0], 2)
 
 

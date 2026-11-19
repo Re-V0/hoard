@@ -139,30 +139,54 @@ QJsonObject curatedColors(const QString &name)
     return {};
 }
 
+// The folder B.LAIR_QT keeps its data or settings under: its own on this
+// system; from inside HOARD's Flatpak, the host's (HOST_XDG_*); or B.LAIR_QT's
+// Flatpak's. The first that holds a "blairqt" folder wins.
+QString blairqtBase(QStandardPaths::StandardLocation location, const char *hostVariable, const QString &flatpakPart)
+{
+    const QString own = QStandardPaths::writableLocation(location);
+    // The tests' throwaway folders, and nothing of the real B.LAIR_QT.
+    if (QStandardPaths::isTestModeEnabled())
+        return own;
+    const QString host = qEnvironmentVariable(hostVariable);
+    QStringList bases;
+    if (!host.isEmpty())
+        bases << host;
+    bases << own << QDir::homePath() + QStringLiteral("/.var/app/io.gitlab.re_v0.blairqt/") + flatpakPart;
+    for (const QString &base : std::as_const(bases)) {
+        if (QFileInfo(base + QStringLiteral("/blairqt")).isDir())
+            return base;
+    }
+    return host.isEmpty() ? own : host;
+}
+
+QString blairqtData()
+{
+    return blairqtBase(QStandardPaths::GenericDataLocation, "HOST_XDG_DATA_HOME", QStringLiteral("data"))
+        + QStringLiteral("/blairqt/blairqt");
+}
+
 } // namespace
 
 QString blairqtDatabase()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/blairqt/blairqt/library.sqlite3");
+    return blairqtData() + QStringLiteral("/library.sqlite3");
 }
 
 QString blairqtSettings()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+    return blairqtBase(QStandardPaths::GenericConfigLocation, "HOST_XDG_CONFIG_HOME", QStringLiteral("config"))
         + QStringLiteral("/blairqt/blairqt.conf");
 }
 
 QString blairqtTheme()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/blairqt/blairqt/theme.json");
+    return blairqtData() + QStringLiteral("/theme.json");
 }
 
 QString blairqtCustomSites()
 {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
-        + QStringLiteral("/blairqt/blairqt/custom_sources.json");
+    return blairqtData() + QStringLiteral("/custom_sources.json");
 }
 
 QString settingsPath()
@@ -325,8 +349,9 @@ bool Site::supported() const
 
 QStringList flavors()
 {
-    return {QStringLiteral("danbooru"), QStringLiteral("gelbooru"), QStringLiteral("moebooru"),
-            QStringLiteral("e621"), QStringLiteral("philomena"), QStringLiteral("python")};
+    return {QStringLiteral("danbooru"), QStringLiteral("gelbooru"), QStringLiteral("gelbooru-html"),
+            QStringLiteral("moebooru"), QStringLiteral("e621"), QStringLiteral("philomena"),
+            QStringLiteral("shimmie"), QStringLiteral("szurubooru"), QStringLiteral("python")};
 }
 
 QVector<Site> sites()
@@ -340,7 +365,7 @@ QVector<Site> sites()
             const QJsonObject o = v.toObject();
             Site site{o.value(QStringLiteral("name")).toString(), o.value(QStringLiteral("flavor")).toString(),
                       o.value(QStringLiteral("baseUrl")).toString(), o.value(QStringLiteral("scriptPath")).toString(),
-                      origin};
+                      origin, o.value(QStringLiteral("userId")).toString(), o.value(QStringLiteral("apiKey")).toString()};
             if (site.name.isEmpty() || site.flavor.isEmpty() || site.baseUrl.isEmpty())
                 continue;
             bool replaced = false;
@@ -382,6 +407,10 @@ bool addSite(const Site &site)
                       {QStringLiteral("baseUrl"), site.baseUrl}};
     if (!site.scriptPath.isEmpty())
         entry.insert(QStringLiteral("scriptPath"), site.scriptPath);
+    if (!site.userId.isEmpty())
+        entry.insert(QStringLiteral("userId"), site.userId);
+    if (!site.apiKey.isEmpty())
+        entry.insert(QStringLiteral("apiKey"), site.apiKey);
     own.append(entry);
     return writeOwnSites(own);
 }
@@ -422,6 +451,14 @@ QStringList fetchCommand()
         command << QStringLiteral("--source") << name;
     for (const QString &tag : ownBlacklist())
         command << QStringLiteral("--block") << tag;
+    return command;
+}
+
+QStringList describedFetchCommand(const QString &text)
+{
+    QStringList command = fetchCommand();
+    command[0] = QStringLiteral("fetch-described");
+    command.insert(1, text);
     return command;
 }
 

@@ -102,3 +102,44 @@ def kmeans(x: np.ndarray, k: int, iterations: int = 50, seed: int = 0) -> tuple[
 def cluster_count(n: int) -> int:
     """A handful of interests: one per twenty kept images, two to eight."""
     return int(min(8, max(2, n // 20))) if n >= 4 else 1
+
+
+def auc(scores: np.ndarray, y: np.ndarray) -> float:
+    """The chance that a positive scores above a negative (ties count half)."""
+    pos, neg = scores[y == 1], scores[y == 0]
+    if len(pos) == 0 or len(neg) == 0:
+        return float("nan")
+    order = np.argsort(np.concatenate([pos, neg]), kind="mergesort")
+    ranks = np.empty(len(order))
+    values = np.concatenate([pos, neg])[order]
+    # Average ranks over ties.
+    i = 0
+    while i < len(values):
+        j = i
+        while j + 1 < len(values) and values[j + 1] == values[i]:
+            j += 1
+        ranks[order[i:j + 1]] = (i + j) / 2 + 1
+        i = j + 1
+    return float((ranks[:len(pos)].sum() - len(pos) * (len(pos) + 1) / 2) / (len(pos) * len(neg)))
+
+
+def held_out(x: np.ndarray, y: np.ndarray, sample_weight: np.ndarray | None = None, folds: int = 5,
+             seed: int = 0) -> tuple[float, float] | None:
+    """How well the model does on pictures it did not learn from: each fold
+    is scored by a model trained on the others. Returns (AUC, accuracy),
+    or None with too few of either kind to split."""
+    y = np.asarray(y)
+    positives, negatives = np.flatnonzero(y == 1), np.flatnonzero(y == 0)
+    if len(positives) < folds or len(negatives) < folds:
+        return None
+    rng = np.random.default_rng(seed)
+    fold_of = np.empty(len(y), dtype=int)
+    for group in (positives, negatives):  # every fold gets both kinds
+        fold_of[rng.permutation(group)] = np.arange(len(group)) % folds
+    weights = np.ones(len(y)) if sample_weight is None else np.asarray(sample_weight)
+    scores = np.empty(len(y))
+    for k in range(folds):
+        test = fold_of == k
+        model = train_logistic(x[~test], y[~test], weights[~test])
+        scores[test] = model.score(x[test])
+    return auc(scores, y), float(((scores > 0.5) == (y == 1)).mean())

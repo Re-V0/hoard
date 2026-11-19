@@ -42,17 +42,31 @@ def thumb_dir() -> Path:
     return cache_dir() / "thumbs"
 
 
-# B.LAIR_QT's files, read and never written.
+def _blairqt_base(variable: str, fallback: str, flatpak_part: str) -> Path:
+    """Where B.LAIR_QT keeps its data or settings: from inside HOARD's
+    Flatpak the host's folder (HOST_XDG_*), else this system's, else
+    B.LAIR_QT's own Flatpak's - the first holding a "blairqt" folder."""
+    candidates = []
+    if os.environ.get(f"HOST_{variable}"):
+        candidates.append(Path(os.environ[f"HOST_{variable}"]))
+    candidates += [_xdg(variable, fallback), Path.home() / ".var/app/io.gitlab.re_v0.blairqt" / flatpak_part]
+    for base in candidates:
+        if (base / "blairqt").is_dir():
+            return base
+    return candidates[0]
+
+
+# B.LAIR_QT's files. Only saving.py writes - to the library, as B.LAIR_QT does.
 def blairqt_library() -> Path:
-    return _xdg("XDG_DATA_HOME", ".local/share") / "blairqt" / "blairqt" / "library.sqlite3"
+    return _blairqt_base("XDG_DATA_HOME", ".local/share", "data") / "blairqt" / "blairqt" / "library.sqlite3"
 
 
 def blairqt_settings() -> Path:
-    return _xdg("XDG_CONFIG_HOME", ".config") / "blairqt" / "blairqt.conf"
+    return _blairqt_base("XDG_CONFIG_HOME", ".config", "config") / "blairqt" / "blairqt.conf"
 
 
 def blairqt_custom_sources() -> Path:
-    return _xdg("XDG_DATA_HOME", ".local/share") / "blairqt" / "blairqt" / "custom_sources.json"
+    return _blairqt_base("XDG_DATA_HOME", ".local/share", "data") / "blairqt" / "blairqt" / "custom_sources.json"
 
 
 def custom_sources() -> Path:

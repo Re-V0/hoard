@@ -33,6 +33,14 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.4.0" date="2026-11-19">
+      <description>
+        <p>A description can be searched for on the sites too; every engine
+        B.LAIR_QT speaks; logins and API keys for sites; the language changes
+        without a restart; the taste model's score on unseen pictures;
+        descriptions read in a few hundredths of a second; a Flatpak manifest.</p>
+      </description>
+    </release>
     <release version="0.3.0" date="2026-11-19">
       <description>
         <p>Search the board by a description in words; a blacklist window

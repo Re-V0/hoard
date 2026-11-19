@@ -1,0 +1,106 @@
+# Flatpak manifest for HOARD. Builds the source tree it sits in.
+#
+# By hand, from the top of the repository:
+#
+#   flatpak-builder --user --install --force-clean --install-deps-from=flathub \
+#     flatpak_app packaging/flatpak/io.gitlab.re_v0.Hoard.yml
+#
+# The KDE runtime brings Qt 6 and Python 3.13. The Python half's packages
+# come as pinned wheels: PyTorch's CPU build (no CUDA), NumPy, Pillow, regex
+# and what PyTorch imports. CLIP's weights are not part of the bundle; HOARD
+# downloads them on first use, after asking, as everywhere else.
+
+id: io.gitlab.re_v0.Hoard
+runtime: org.kde.Platform
+runtime-version: '6.10'
+sdk: org.kde.Sdk
+command: hoard
+
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # The library is ordinary folders, and saved pictures go into B.LAIR_QT's
+  # download folder: the real folders, not copies from the file chooser.
+  - --filesystem=home
+  # B.LAIR_QT's library, settings and sites, where B.LAIR_QT keeps them -
+  # installed normally or as a Flatpak. HOARD writes there only when a
+  # picture is saved into B.LAIR_QT's library.
+  - --filesystem=xdg-data/blairqt
+  - --filesystem=xdg-config/blairqt:ro
+  - --filesystem=~/.var/app/io.gitlab.re_v0.blairqt
+
+modules:
+  - name: python-packages
+    buildsystem: simple
+    build-commands:
+      - pip3 install --no-index --no-deps --find-links="file://${PWD}" --prefix=${FLATPAK_DEST} torch numpy pillow regex typing-extensions filelock sympy mpmath networkx jinja2 markupsafe fsspec
+    sources:
+      - type: file
+        url: https://download.pytorch.org/whl/cpu/torch-2.15.0%2Bcpu-cp313-cp313-manylinux_2_28_x86_64.whl
+        sha256: 0f6f69701b2d38ddc412364dfb92e2e13e74960d33fa3573b4930ced626e81c7
+        dest-filename: torch-2.15.0+cpu-cp313-cp313-manylinux_2_28_x86_64.whl
+      - type: file
+        url: https://files.pythonhosted.org/packages/40/d6/68dd5a83914bbcaf32b3165993f7955979916708cb0156d1e28231e18803/numpy-2.5.5-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+        sha256: 824025655df929268bfe6b47ed91a00d14209a6f760847cf150be446829e1ce4
+        dest-filename: numpy-2.5.5-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+      - type: file
+        url: https://files.pythonhosted.org/packages/ef/fe/f5cdaa2d1c4086e757430f368c271a58ee29cfe7378e7ae7b9d964015c25/pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+        sha256: 5f56499c1a74d2b862beb0c33b8016f99d095858455df9d21583bbbc1c15b582
+        dest-filename: pillow-13.0.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl
+      - type: file
+        url: https://files.pythonhosted.org/packages/ea/dd/bdc44884d86dab01f1aa87c1a6c6897d756410b5f36186de0ae34537ac77/regex-2026.11.19-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+        sha256: 5403bbcbd207f6e498fab36c4bfa31d857a0bd4173f74a845f1f731cb95d31ff
+        dest-filename: regex-2026.11.19-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+      - type: file
+        url: https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl
+        sha256: 481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+        dest-filename: typing_extensions-4.16.0-py3-none-any.whl
+      - type: file
+        url: https://files.pythonhosted.org/packages/8a/c9/eb6b6528c7edb958d4c24ac47a8b94113d9de36e4cfc6eecd599b1a4f349/filelock-4.2.12-py3-none-any.whl
+        sha256: 21decfec02f116ed4c954433cdb31f28c3b346b784543177b6d7059da2702ee9
+        dest-filename: filelock-4.2.12-py3-none-any.whl
+      - type: file
+        url: https://files.pythonhosted.org/packages/a2/09/77d55d46fd61b4a135c444fc97158ef34a095e5681d0a6c10b75bf356191/sympy-1.14.0-py3-none-any.whl
+        sha256: e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5
+        dest-filename: sympy-1.14.0-py3-none-any.whl
+      - type: file
+        url: https://files.pythonhosted.org/packages/13/f2/abeec3db71d221ccd3cd89d206be1fabf5a3ee7178862f5fba23a59607e0/mpmath-1.4.1-py3-none-any.whl
+        sha256: dc4f0ea2304480d4a9a48a94c1020571558ade522b44a6912efac63a586e140f
+        dest-filename: mpmath-1.4.1-py3-none-any.whl
+      - type: file
+        url: https://files.pythonhosted.org/packages/7e/cd/fe58041e9011f307c490e3e17dd48cc516448f7c698a3f2d9d9d65d7e6a8/networkx-3.7-py3-none-any.whl
+        sha256: e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0
+        dest-filename: networkx-3.7-py3-none-any.whl
+      - type: file
+        url: https://files.pythonhosted.org/packages/62/a1/3d680cbfd5f4b8f15abc1d571870c5fc3e594bb582bc3b64ea099db13e56/jinja2-3.1.6-py3-none-any.whl
+        sha256: 85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
+        dest-filename: jinja2-3.1.6-py3-none-any.whl
+      - type: file
+        url: https://files.pythonhosted.org/packages/63/e0/cec6865dfe88cb48fedd4b20aed6af5158e41092adcbf3e028bcc6ec2108/markupsafe-3.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+        sha256: 434139499bb20b502ed3baa1f169e618f924a97e7a777fea1a49446d80106cf6
+        dest-filename: markupsafe-3.0.4-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
+      - type: file
+        url: https://files.pythonhosted.org/packages/6c/c0/a98505f18594f1bce828bb159cec0fcf9860562f1a2c85913409fc8f3d9e/fsspec-2026.9.0-py3-none-any.whl
+        sha256: 8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f
+        dest-filename: fsspec-2026.9.0-py3-none-any.whl
+
+  - name: hoard
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+    # ctest: the window offscreen, the Python half on the packages above.
+    test-rule: test
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - .git
+          - .flatpak-builder
+          - flatpak_app
+          - repo
+          - build
+          - src
+          - pkg

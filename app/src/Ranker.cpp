@@ -6,6 +6,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 #include "Ranker.h"
+#include "Library.h"
 
 #include <QSettings>
 #include <QStandardPaths>
@@ -208,7 +209,7 @@ QVector<FeedItem> feed(const FeedInput &input)
 QSet<QString> blairqtBlacklist(const QString &source, const QString &settingsPath)
 {
     const QString path = settingsPath.isEmpty()
-        ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/blairqt/blairqt.conf")
+        ? Library::blairqtSettings()
         : settingsPath;
     // Read only: QSettings writes a file back only after setValue().
     const QSettings settings(path, QSettings::IniFormat);
@@ -230,7 +231,7 @@ QSet<QString> blairqtBlacklist(const QString &source, const QString &settingsPat
 Blacklist loadBlacklist(const QStringList &extra, const QString &settingsPath)
 {
     const QString path = settingsPath.isEmpty()
-        ? QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/blairqt/blairqt.conf")
+        ? Library::blairqtSettings()
         : settingsPath;
     QSettings settings(path, QSettings::IniFormat);
     Blacklist blacklist;

@@ -210,10 +210,22 @@ void SitesDialog::addSite()
     auto *scriptRow = new QHBoxLayout;
     scriptRow->addWidget(script, 1);
     scriptRow->addWidget(browse);
+    auto *login = new QLineEdit(&form);
+    login->setPlaceholderText(tr("optional"));
+    auto *key = new QLineEdit(&form);
+    key->setPlaceholderText(tr("optional"));
+    key->setEchoMode(QLineEdit::PasswordEchoOnEdit);
     layout->addRow(tr("Name"), name);
     layout->addRow(tr("Engine"), engine);
     layout->addRow(tr("Address"), address);
     layout->addRow(tr("Plugin"), scriptRow);
+    layout->addRow(tr("Login or user ID"), login);
+    layout->addRow(tr("API key"), key);
+    auto *keyNote = new QLabel(tr("For sites that want an account, such as gelbooru.com or e621. Kept like B.LAIR_QT "
+                                  "keeps it: in %1, readable by you.").arg(QDir::toNativeSeparators(Library::customSitesPath())),
+                               &form);
+    keyNote->setWordWrap(true);
+    layout->addRow(keyNote);
     auto updatePlugin = [engine, script, browse]() {
         const bool python = engine->currentData().toString() == QLatin1String("python");
         script->setEnabled(python);
@@ -244,7 +256,8 @@ void SitesDialog::addSite()
         return;
     Library::Site site{name->text().trimmed(), engine->currentData().toString(),
                        address->text().trimmed().chopped(address->text().trimmed().endsWith(QLatin1Char('/')) ? 1 : 0),
-                       script->isEnabled() ? script->text() : QString(), QStringLiteral("HOARD")};
+                       script->isEnabled() ? script->text() : QString(), QStringLiteral("HOARD"),
+                       login->text().trimmed(), key->text().trimmed()};
     if (!Library::addSite(site)) {
         QMessageBox::warning(this, tr("Add a site"), tr("Could not write %1").arg(Library::customSitesPath()));
         return;

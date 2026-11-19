@@ -52,6 +52,8 @@ struct Matrix {
 struct Taste {
     std::vector<float> weights;
     float bias = 0.0f;
+    // Area under the ROC curve on pictures it did not learn from; -1 unknown.
+    float auc = -1.0f;
 
     bool isValid() const { return !weights.empty(); }
     float score(const float *x) const;

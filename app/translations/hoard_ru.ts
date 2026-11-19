@@ -294,10 +294,6 @@ Point to a folder of pictures you like: HOARD will learn your taste from them. T
             <translation>Сохранение в %1 и в библиотеку B.LAIR_QT</translation>
         </message>
         <message>
-            <source>The language changes when HOARD starts again. Restart it now?</source>
-            <translation>Язык сменится после перезапуска HOARD. Перезапустить сейчас?</translation>
-        </message>
-        <message>
             <source>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;A board of pictures that learns your taste from your B.LAIR_QT library and finds more like them on booru sites.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</source>
             <translation>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;Доска изображений, которая изучает ваш вкус по библиотеке B.LAIR_QT и находит похожие на booru-сайтах.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</translation>
         </message>
@@ -396,6 +392,26 @@ HOARD берёт изображения из библиотеки B.LAIR_QT и �
         <message>
             <source>Could not read the description - details in the ML log.</source>
             <translation>Не удалось прочитать описание — подробности в журнале ML.</translation>
+        </message>
+        <message>
+            <source>The language changes when the current task is done.</source>
+            <translation>Язык сменится, когда завершится текущая задача.</translation>
+        </message>
+        <message>
+            <source>Look on the sites</source>
+            <translation>Искать на сайтах</translation>
+        </message>
+        <message>
+            <source>Searches the chosen sites for the tags closest to the description and adds what fits</source>
+            <translation>Ищет на выбранных сайтах по тегам, ближайшим к описанию, и добавляет подходящее</translation>
+        </message>
+        <message numerus="yes">
+            <source>%n suggestion(s); interests: %1; the taste model tells kept from not kept %2% of the time on pictures it did not learn from</source>
+            <translation>
+                <numerusform>%n предложение; интересов: %1; на незнакомых изображениях модель вкуса отличает сохранённое от прочего в %2% случаев</numerusform>
+                <numerusform>%n предложения; интересов: %1; на незнакомых изображениях модель вкуса отличает сохранённое от прочего в %2% случаев</numerusform>
+                <numerusform>%n предложений; интересов: %1; на незнакомых изображениях модель вкуса отличает сохранённое от прочего в %2% случаев</numerusform>
+            </translation>
         </message>
         <message>
             <source>Without CLIP's vocabulary a description cannot be read.</source>
@@ -631,6 +647,10 @@ HOARD берёт изображения из библиотеки B.LAIR_QT и �
             <translation>Выбрать…</translation>
         </message>
         <message>
+            <source>optional</source>
+            <translation>необязательно</translation>
+        </message>
+        <message>
             <source>Name</source>
             <translation>Название</translation>
         </message>
@@ -641,6 +661,18 @@ HOARD берёт изображения из библиотеки B.LAIR_QT и �
         <message>
             <source>Plugin</source>
             <translation>Плагин</translation>
+        </message>
+        <message>
+            <source>Login or user ID</source>
+            <translation>Логин или ID пользователя</translation>
+        </message>
+        <message>
+            <source>API key</source>
+            <translation>Ключ API</translation>
+        </message>
+        <message>
+            <source>For sites that want an account, such as gelbooru.com or e621. Kept like B.LAIR_QT keeps it: in %1, readable by you.</source>
+            <translation>Для сайтов, требующих учётную запись, например gelbooru.com или e621. Хранится так же, как в B.LAIR_QT: в %1, в открытом виде.</translation>
         </message>
         <message>
             <source>Python (*.py)</source>

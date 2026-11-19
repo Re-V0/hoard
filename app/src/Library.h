@@ -72,6 +72,10 @@ struct Site {
     QString baseUrl;
     QString scriptPath;
     QString origin; // "built-in", "B.LAIR_QT" or "HOARD"
+    // For sites that want an account (gelbooru.com, e621, Danbooru's limits):
+    // kept like B.LAIR_QT keeps them, in the sites file, readable by the user.
+    QString userId;
+    QString apiKey;
     bool supported() const;
 };
 QVector<Site> sites();
@@ -85,6 +89,8 @@ QStringList suggestFrom();
 void setSuggestFrom(const QStringList &names);
 // The arguments of `python3 -m hoard_ml fetch`.
 QStringList fetchCommand();
+// The arguments of `python3 -m hoard_ml fetch-described` for a description.
+QStringList describedFetchCommand(const QString &text);
 
 // HOARD's own blacklist: tags left out on every site, besides B.LAIR_QT's
 // blacklist (which HOARD only reads).

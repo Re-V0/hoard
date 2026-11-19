@@ -53,7 +53,8 @@ CREATE TABLE IF NOT EXISTS taste (
     bias        REAL NOT NULL,
     positives   INTEGER NOT NULL,
     negatives   INTEGER NOT NULL,
-    trained_at  TEXT NOT NULL
+    trained_at  TEXT NOT NULL,
+    auc         REAL                    -- on pictures it did not learn from
 );
 
 -- Groups of what the user likes (k-means over the liked vectors). The feed
@@ -66,5 +67,6 @@ CREATE TABLE IF NOT EXISTS clusters (
     PRIMARY KEY (model, idx)
 );
 
--- 2: images.file_url and images.meta (db.py adds them to older files).
-PRAGMA user_version = 2;
+-- 2: images.file_url and images.meta; 3: taste.auc. db.py and PinStore add
+-- them to older files.
+PRAGMA user_version = 3;

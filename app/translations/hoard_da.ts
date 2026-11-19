@@ -293,10 +293,6 @@ Vælg en mappe med billeder, du kan lide: HOARD lærer din smag af dem. Filerne 
             <translation>Gemmer i %1 og i B.LAIR_QTs bibliotek</translation>
         </message>
         <message>
-            <source>The language changes when HOARD starts again. Restart it now?</source>
-            <translation>Sproget skifter, når HOARD starter igen. Genstart nu?</translation>
-        </message>
-        <message>
             <source>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;A board of pictures that learns your taste from your B.LAIR_QT library and finds more like them on booru sites.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</source>
             <translation>&lt;h2&gt;HOARD %1&lt;/h2&gt;&lt;p&gt;&lt;i&gt;Heuristic Offline Affinity &amp;amp; Recommendation Deck&lt;/i&gt;&lt;/p&gt;&lt;p&gt;En billedtavle, der lærer din smag af dit B.LAIR_QT-bibliotek og finder lignende billeder på booru-sider.&lt;/p&gt;&lt;p&gt;© 2026 re-v0 · Mozilla Public License 2.0&lt;/p&gt;</translation>
         </message>
@@ -391,6 +387,25 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
         <message>
             <source>Could not read the description - details in the ML log.</source>
             <translation>Kunne ikke læse beskrivelsen - detaljer i ML-loggen.</translation>
+        </message>
+        <message>
+            <source>The language changes when the current task is done.</source>
+            <translation>Sproget skifter, når den aktuelle opgave er færdig.</translation>
+        </message>
+        <message>
+            <source>Look on the sites</source>
+            <translation>Søg på siderne</translation>
+        </message>
+        <message>
+            <source>Searches the chosen sites for the tags closest to the description and adds what fits</source>
+            <translation>Søger på de valgte sider efter de tags, der ligger tættest på beskrivelsen, og tilføjer det, der passer</translation>
+        </message>
+        <message numerus="yes">
+            <source>%n suggestion(s); interests: %1; the taste model tells kept from not kept %2% of the time on pictures it did not learn from</source>
+            <translation>
+                <numerusform>%n forslag; interesser: %1; på ukendte billeder skelner smagsmodellen gemt fra andet i %2% af tilfældene</numerusform>
+                <numerusform>%n forslag; interesser: %1; på ukendte billeder skelner smagsmodellen gemt fra andet i %2% af tilfældene</numerusform>
+            </translation>
         </message>
         <message>
             <source>Without CLIP's vocabulary a description cannot be read.</source>
@@ -626,6 +641,10 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
             <translation>Vælg…</translation>
         </message>
         <message>
+            <source>optional</source>
+            <translation>valgfrit</translation>
+        </message>
+        <message>
             <source>Name</source>
             <translation>Navn</translation>
         </message>
@@ -636,6 +655,18 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
         <message>
             <source>Plugin</source>
             <translation>Plugin</translation>
+        </message>
+        <message>
+            <source>Login or user ID</source>
+            <translation>Login eller bruger-id</translation>
+        </message>
+        <message>
+            <source>API key</source>
+            <translation>API-nøgle</translation>
+        </message>
+        <message>
+            <source>For sites that want an account, such as gelbooru.com or e621. Kept like B.LAIR_QT keeps it: in %1, readable by you.</source>
+            <translation>Til sider, der kræver en konto, fx gelbooru.com eller e621. Gemt som i B.LAIR_QT: i %1, læsbart for dig.</translation>
         </message>
         <message>
             <source>Python (*.py)</source>

@@ -208,3 +208,54 @@ def embed(model: TextTransformer, tokenizer: Tokenizer, texts: list[str]) -> np.
     """Unit vectors, comparable with the pictures' by a dot product."""
     vectors = model(tokenizer.tokenize(texts)).numpy()
     return vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-12)
+
+
+# --- from a description to a site's tags ----------------------------------
+
+# Tags about the file or the post, not about what is in the picture.
+META_TAGS = regex.compile(r"^(highres|absurdres|incredibly_absurdres|lowres|tagme|md5_mismatch|translated|revision|"
+                          r"duplicate|jpeg_artifacts|artist_name|signature|watermark|web_address|dated|commentary|"
+                          r"official_art|bad_.*|.*_commentary|.*_request|check_.*|.*_id)$")
+
+
+def tag_phrase(tag: str) -> str:
+    """A tag as CLIP reads text best: in a short sentence."""
+    return "a picture of " + tag.replace("_", " ")
+
+
+def tag_vectors(model: TextTransformer, tokenizer: Tokenizer, tags: list[str], cache: Path | None = None,
+                batch: int = 128) -> dict[str, np.ndarray]:
+    """Each tag's vector; those already worked out are kept in `cache`."""
+    known: dict[str, np.ndarray] = {}
+    if cache and Path(cache).exists():
+        with np.load(cache, allow_pickle=False) as stored:
+            known = dict(zip(stored["tags"].tolist(), stored["vectors"]))
+    missing = [t for t in tags if t not in known]
+    for start in range(0, len(missing), batch):
+        chunk = missing[start:start + batch]
+        for tag, vector in zip(chunk, embed(model, tokenizer, [tag_phrase(t) for t in chunk])):
+            known[tag] = vector.astype(np.float32)
+    if cache and missing:
+        Path(cache).parent.mkdir(parents=True, exist_ok=True)
+        partial = Path(cache).with_suffix(".part.npz")
+        names = sorted(known)
+        np.savez(partial, tags=np.array(names), vectors=np.stack([known[n] for n in names]))
+        partial.replace(cache)
+    return {t: known[t] for t in tags}
+
+
+def closest_tags(description: np.ndarray, vectors: dict[str, np.ndarray], count: int,
+                 blacklist: set[str] = frozenset()) -> list[str]:
+    """The tags that say most nearly what the description says."""
+    scored = sorted(((float(v @ description), t) for t, v in vectors.items()
+                     if t.lower() not in blacklist and not META_TAGS.match(t)), reverse=True)
+    return [t for _, t in scored[:count]]
+
+
+def searches_for(tags: list[str], count: int) -> list[list[str]]:
+    """What to ask the sites: the two closest tags together - narrower -
+    then each tag alone. Two tags, because Danbooru allows no more without
+    an account."""
+    searches = [tags[:2]] if len(tags) >= 2 else []
+    searches += [[t] for t in tags]
+    return searches[:count]

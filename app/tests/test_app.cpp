@@ -26,6 +26,9 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -354,7 +357,8 @@ void testStore()
         const qint64 candidate = ml.image(QStringLiteral("candidate"), QStringLiteral("/thumb.jpg"), 360, 270, {0.0f, 1.0f, 0.0f});
         ml.image(QStringLiteral("candidate"), QStringLiteral("/novector.jpg"), 100, 100, {});
         QSqlQuery q(ml.db);
-        q.prepare(QStringLiteral("INSERT INTO taste VALUES ('clip-vit-b32', ?, 0.25, 1, 1, 'now')"));
+        q.prepare(QStringLiteral("INSERT INTO taste (model, weights, bias, positives, negatives, trained_at, auc)"
+                                 " VALUES ('clip-vit-b32', ?, 0.25, 1, 1, 'now', 0.875)"));
         q.addBindValue(blob({0.5f, -0.5f, 0.0f}));
         q.exec();
         q.prepare(QStringLiteral("INSERT INTO clusters VALUES ('clip-vit-b32', 0, ?, 3)"));
@@ -376,6 +380,7 @@ void testStore()
               && store.vectors().row(store.pins().last().vectorRow)[0] == 1.0f);
     check("an image without a vector has no row", store.pins().first().vectorRow == -1);
     check("rows lead back to pins", store.pinOfRow(store.pins().last().vectorRow) == 2);
+    check("with its score on unseen pictures", store.taste().auc == 0.875f);
     check("the taste model is read", store.taste().isValid() && store.taste().bias == 0.25f
               && store.taste().weights[1] == -0.5f);
     check("and the interests", store.interests().rows() == 1 && store.interests().dim == 3);
@@ -770,7 +775,7 @@ void testSites()
         QFile file(Library::blairqtCustomSites());
         check("B.LAIR_QT's sites written", file.open(QIODevice::WriteOnly));
         file.write(R"([{"name": "Mine", "flavor": "python", "baseUrl": "https://m", "scriptPath": "/p.py"},
-                       {"name": "Odd", "flavor": "gelbooru-html", "baseUrl": "https://o"}])");
+                       {"name": "Odd", "flavor": "sankaku", "baseUrl": "https://o"}])");
     }
     QHash<QString, Library::Site> byName;
     for (const Library::Site &site : Library::sites())
@@ -785,11 +790,23 @@ void testSites()
     check("Danbooru until chosen", Library::suggestFrom() == QStringList{QStringLiteral("Danbooru")});
 
     check("a site of HOARD's own", Library::addSite({QStringLiteral("Own"), QStringLiteral("moebooru"),
-                                                     QStringLiteral("https://own"), {}, {}}));
-    bool own = false;
-    for (const Library::Site &site : Library::sites())
+                                                     QStringLiteral("https://own"), {}, {},
+                                                     QStringLiteral("me"), QStringLiteral("secret")}));
+    bool own = false, account = false;
+    for (const Library::Site &site : Library::sites()) {
         own = own || (site.name == QLatin1String("Own") && site.origin == QLatin1String("HOARD"));
+        account = account || (site.name == QLatin1String("Own") && site.userId == QLatin1String("me")
+                              && site.apiKey == QLatin1String("secret"));
+    }
     check("is listed", own);
+    check("with its login and key, as B.LAIR_QT writes them", account);
+    {
+        QFile file(Library::customSitesPath());
+        check("the sites file opens", file.open(QIODevice::ReadOnly));
+        const QJsonObject entry = QJsonDocument::fromJson(file.readAll()).array().first().toObject();
+        check("under B.LAIR_QT's names", entry.value(QStringLiteral("userId")) == QLatin1String("me")
+                  && entry.value(QStringLiteral("apiKey")) == QLatin1String("secret"));
+    }
     Library::setSuggestFrom({QStringLiteral("Danbooru"), QStringLiteral("Own")});
     check("fetching asks the chosen sites", Library::fetchCommand() == QStringList({QStringLiteral("fetch"),
               QStringLiteral("--source"), QStringLiteral("Danbooru"), QStringLiteral("--source"), QStringLiteral("Own")}));
@@ -917,6 +934,20 @@ void testBlacklistAndSearch()
     check("back returns to the search", window.mode() == MainWindow::Mode::Search);
     window.searchByDescription(QStringLiteral("a cat"));
     check("and the same words are not read twice", ran.isEmpty() && window.mode() == MainWindow::Mode::Search);
+    QPushButton *look = nullptr;
+    for (QPushButton *button : window.findChildren<QPushButton *>()) {
+        if (button->text() == QLatin1String("Look on the sites"))
+            look = button;
+    }
+    check("the search offers to look on the sites", look && look->isVisibleTo(&window));
+    ran.clear();
+    if (look)
+        look->click();
+    check("which searches for the description's tags, then makes vectors",
+          ran.value(0).mid(0, 4) == QStringList({QStringLiteral("fetch-described"), QStringLiteral("a cat"),
+                                                 QStringLiteral("--source"), QStringLiteral("Danbooru")})
+              && ran.value(1) == QStringList{QStringLiteral("embed")},
+          ran.value(0).join(QLatin1Char(' ')));
     window.showDescription(QStringLiteral("wrong"), std::vector<float>(3, 1.0f));
     check("a vector of another size is turned away", window.mode() == MainWindow::Mode::Search);
 
@@ -951,6 +982,31 @@ void testTranslations()
     check("English gets its plurals", english.load(QStringLiteral(":/i18n/hoard_en.qm"))
               && english.translate("MainWindow", "%n picture(s)", nullptr, 1) == QLatin1String("%n picture"));
 
+    {
+        QTemporaryDir dir;
+        MainWindow window(dir.filePath(QStringLiteral("hoard.sqlite3")));
+        window.pythonHook = [](const QList<QStringList> &) {};
+        // An empty board asks for a folder on start; no dialog in a test.
+        window.askForFolder = []() { return QString(); };
+        window.askToDownloadModel = []() { return false; };
+        int changed = 0;
+        QObject::connect(&window, &MainWindow::languageChanged, [&changed]() { ++changed; });
+        QMenu *menu = window.findChild<QMenu *>(QStringLiteral("languageMenu"));
+        QAction *german = nullptr;
+        for (QAction *action : menu ? menu->actions() : QList<QAction *>()) {
+            if (action->data().toString() == QLatin1String("de"))
+                german = action;
+        }
+        Library::setLanguage(QStringLiteral("en"));
+        if (german)
+            german->trigger();
+        QCoreApplication::processEvents();
+        check("choosing a language changes it at once, without a restart", changed == 1 && Library::language() == QLatin1String("de"));
+        if (german)
+            german->trigger();
+        QCoreApplication::processEvents();
+        check("choosing the same one again does nothing", changed == 1);
+    }
     Library::setLanguage(QStringLiteral("de"));
     check("a chosen language is used", Library::language() == QLatin1String("de") && Library::effectiveLanguage() == QLatin1String("de"));
     QDir().mkpath(QFileInfo(Library::blairqtSettings()).absolutePath());
