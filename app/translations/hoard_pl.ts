@@ -370,6 +370,14 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Bib
             <translation>Żaden obraz nie ma jeszcze wektora - policzy je „Pobierz nowe”.</translation>
         </message>
         <message>
+            <source>Tag: %1</source>
+            <translation>Tag: %1</translation>
+        </message>
+        <message>
+            <source>Nothing here has this tag yet. “Look on the sites” searches for it.</source>
+            <translation>Nic tu jeszcze nie ma tego tagu. „Szukaj na stronach” go poszuka.</translation>
+        </message>
+        <message>
             <source>Page %1 of %2</source>
             <translation>Strona %1 z %2</translation>
         </message>
@@ -380,6 +388,10 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Bib
         <message>
             <source>Searches the chosen sites for the tags closest to the description and adds what fits</source>
             <translation>Szuka na wybranych stronach po tagach najbliższych opisowi i dodaje to, co pasuje</translation>
+        </message>
+        <message>
+            <source>Searches the chosen sites for this tag</source>
+            <translation>Szuka tego tagu na wybranych stronach</translation>
         </message>
         <message numerus="yes">
             <source>%n suggestion(s); interests: %1; the taste model tells kept from not kept %2% of the time on pictures it did not learn from</source>
@@ -396,6 +408,14 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Bib
         <message>
             <source>The pictures that fit the description best come first</source>
             <translation>Najpierw obrazy najlepiej pasujące do opisu</translation>
+        </message>
+        <message numerus="yes">
+            <source>%n picture(s) with this tag; “Look on the sites” finds more</source>
+            <translation>
+                <numerusform>%n obraz z tym tagiem; więcej znajdzie „Szukaj na stronach”</numerusform>
+                <numerusform>%n obrazy z tym tagiem; więcej znajdzie „Szukaj na stronach”</numerusform>
+                <numerusform>%n obrazów z tym tagiem; więcej znajdzie „Szukaj na stronach”</numerusform>
+            </translation>
         </message>
         <message>
             <source>This picture has no vector yet - “Find new” makes it.</source>
@@ -536,6 +556,30 @@ HOARD bierze obrazy z biblioteki B.LAIR_QT i z folderów wybranych w ☰ → Bib
         <message>
             <source>Leave %1 out of the library? HOARD forgets its pictures; the files stay.</source>
             <translation>Pominąć %1 w bibliotece? HOARD zapomni jego obrazy; pliki zostaną.</translation>
+        </message>
+        <message>
+            <source>Tags (guessed)</source>
+            <translation>Tagi (zgadnięte)</translation>
+        </message>
+        <message>
+            <source>Tags</source>
+            <translation>Tagi</translation>
+        </message>
+        <message numerus="yes">
+            <source>…and %n more</source>
+            <translation>
+                <numerusform>…i jeszcze %n</numerusform>
+                <numerusform>…i jeszcze %n</numerusform>
+                <numerusform>…i jeszcze %n</numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>Related</source>
+            <translation>Pokrewne</translation>
+        </message>
+        <message>
+            <source>Goes with this picture's tags; a click shows it, and the sites can be searched for it</source>
+            <translation>Pasuje do tagów tego obrazu; kliknięcie go pokaże, a na stronach można go poszukać</translation>
         </message>
         <message>
             <source>“%1” failed - details in the ML log.</source>

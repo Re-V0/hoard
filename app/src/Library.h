@@ -91,6 +91,10 @@ void setSuggestFrom(const QStringList &names);
 QStringList fetchCommand();
 // The arguments of `python3 -m hoard_ml fetch-described` for a description.
 QStringList describedFetchCommand(const QString &text);
+// The arguments of `python3 -m hoard_ml fetch` for one tag.
+QStringList tagFetchCommand(const QString &tag);
+// Asking Danbooru which tags go with the user's, before "Find new".
+QStringList learnTagsCommand();
 
 // HOARD's own blacklist: tags left out on every site, besides B.LAIR_QT's
 // blacklist (which HOARD only reads).

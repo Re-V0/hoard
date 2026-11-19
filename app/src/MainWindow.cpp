@@ -48,7 +48,8 @@ namespace {
 constexpr int kSimilarCount = 120;
 constexpr int kSearchCount = 200;
 constexpr int kUndoMs = 8000;
-constexpr int kTagsInMenu = 60;
+constexpr int kTagsInMenu = 20;
+constexpr int kRelatedInMenu = 8;
 
 // Said before CLIP is downloaded and in "About": what the model is, whose
 // it is and under which terms.
@@ -172,6 +173,10 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
             if (!QFileInfo(Library::vocabFile()).isFile())
                 return;
             runPython({Library::describedFetchCommand(m_view.query), {QStringLiteral("embed")}});
+            return;
+        }
+        if (m_view.mode == Mode::Tag) {
+            runPython({Library::tagFetchCommand(m_view.query), {QStringLiteral("embed")}});
             return;
         }
         const QList<QStringList> commands = plan(true);
@@ -344,8 +349,11 @@ QList<QStringList> MainWindow::plan(bool fetchCandidates)
         Library::setSetup(library);
     }
     QList<QStringList> commands{library.importCommand()};
-    if (fetchCandidates)
+    // Which tags go with the user's, from Danbooru: asked once per tag.
+    if (fetchCandidates) {
+        commands.append(Library::learnTagsCommand());
         commands.append(Library::fetchCommand());
+    }
     if (!QFileInfo(Library::modelFile()).isFile()) {
         if (!askToDownloadModel || !askToDownloadModel()) {
             statusBar()->showMessage(tr("Without the CLIP model pictures have no vectors - there is nothing to compare."));
@@ -522,6 +530,28 @@ void MainWindow::display(const View &view, bool remember)
         m_emptyText = tr("No picture has a vector yet - “Find new” makes them.");
         break;
     }
+    case Mode::Tag: {
+        // Own tags or guessed ones; the taste model orders them.
+        std::vector<std::pair<float, int>> scored;
+        for (int i = 0; i < pins.size(); ++i) {
+            const Pin &pin = pins.at(i);
+            if (pin.verdict < 0 || Ranker::isBlacklisted(pin, m_blacklist))
+                continue;
+            const QString &tags = pin.tags.isEmpty() ? pin.guessedTags : pin.tags;
+            if (!tags.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(view.query))
+                continue;
+            float score = pin.isLibrary() ? 1.0f : 0.5f;
+            if (m_store.taste().isValid() && pin.vectorRow >= 0)
+                score = m_store.taste().score(m_store.vectors().row(pin.vectorRow));
+            scored.emplace_back(score, i);
+        }
+        std::stable_sort(scored.begin(), scored.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+        for (const auto &entry : scored)
+            items.append(entry.second);
+        m_title->setText(tr("Tag: %1").arg(view.query));
+        m_emptyText = tr("Nothing here has this tag yet. “Look on the sites” searches for it.");
+        break;
+    }
     }
     m_allItems = items;
     showPage(view.page);
@@ -543,11 +573,13 @@ void MainWindow::showPage(int page)
     m_pageLabel->setVisible(count > 1);
     // At the end of the suggestions, or of what fits a description: more,
     // from the sites.
-    m_moreButton->setText(m_view.mode == Mode::Search ? tr("Look on the sites") : tr("Find more"));
+    m_moreButton->setText(m_view.mode == Mode::Feed ? tr("Find more") : tr("Look on the sites"));
     m_moreButton->setToolTip(m_view.mode == Mode::Search
         ? tr("Searches the chosen sites for the tags closest to the description and adds what fits")
-        : tr("The end of the suggestions: look for new ones on the chosen sites"));
-    m_moreButton->setVisible((m_view.mode == Mode::Feed || m_view.mode == Mode::Search) && last);
+        : m_view.mode == Mode::Tag ? tr("Searches the chosen sites for this tag")
+                                   : tr("The end of the suggestions: look for new ones on the chosen sites"));
+    m_moreButton->setVisible((m_view.mode == Mode::Feed || m_view.mode == Mode::Search || m_view.mode == Mode::Tag)
+                             && last);
     m_pager->setVisible(count > 1 || m_moreButton->isVisibleTo(m_pager));
 
     const int total = int(m_allItems.size());
@@ -574,6 +606,9 @@ void MainWindow::showPage(int page)
         break;
     case Mode::Search:
         statusBar()->showMessage(tr("The pictures that fit the description best come first"));
+        break;
+    case Mode::Tag:
+        statusBar()->showMessage(tr("%n picture(s) with this tag; “Look on the sites” finds more", nullptr, total));
         break;
     }
 }
@@ -710,6 +745,12 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
     if (watched == m_searchBox && event->type() == QEvent::FocusIn && !m_describer)
         startDescriber();
     return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::showTag(const QString &tag)
+{
+    if (!tag.isEmpty())
+        display({Mode::Tag, -1, 0, tag}, true);
 }
 
 void MainWindow::showDescription(const QString &text, const std::vector<float> &vector)
@@ -956,11 +997,25 @@ void MainWindow::openMenu(int pinIndex, const QPoint &globalPos)
             synchronize();
         })->setToolTip(QDir::toNativeSeparators(folder));
     }
-    if (!pin.tags.isEmpty()) {
+    // Its tags and the tags that go with them: a click shows that tag.
+    const QStringList ownTags = (pin.tags.isEmpty() ? pin.guessedTags : pin.tags).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const QStringList related = Ranker::relatedTags(m_store.tagNet(), ownTags, kRelatedInMenu);
+    if (!ownTags.isEmpty() || !related.isEmpty()) {
         menu.addSeparator();
-        QAction *tags = menu.addAction(pin.tags.left(kTagsInMenu) + (pin.tags.size() > kTagsInMenu ? QStringLiteral("…") : QString()));
-        tags->setToolTip(pin.tags);
-        tags->setEnabled(false);
+        QMenu *tagMenu = menu.addMenu(pin.tags.isEmpty() && !pin.guessedTags.isEmpty() ? tr("Tags (guessed)") : tr("Tags"));
+        tagMenu->setObjectName(QStringLiteral("tagMenu"));
+        tagMenu->setToolTipsVisible(true);
+        for (const QString &tag : ownTags.mid(0, kTagsInMenu))
+            tagMenu->addAction(tag, this, [this, tag]() { showTag(tag); });
+        if (ownTags.size() > kTagsInMenu)
+            tagMenu->addAction(tr("…and %n more", nullptr, int(ownTags.size() - kTagsInMenu)))->setEnabled(false);
+        if (!related.isEmpty()) {
+            tagMenu->addSection(tr("Related"));
+            for (const QString &tag : related) {
+                tagMenu->addAction(tag, this, [this, tag]() { showTag(tag); })
+                    ->setToolTip(tr("Goes with this picture's tags; a click shows it, and the sites can be searched for it"));
+            }
+        }
     }
     menu.setToolTipsVisible(true);
     menu.exec(globalPos);

@@ -43,6 +43,8 @@ def migrate(db: sqlite3.Connection) -> None:
         db.execute("ALTER TABLE images ADD COLUMN file_url TEXT")
     if "meta" not in columns:
         db.execute("ALTER TABLE images ADD COLUMN meta TEXT NOT NULL DEFAULT '{}'")
+    if "guessed_tags" not in columns:
+        db.execute("ALTER TABLE images ADD COLUMN guessed_tags TEXT NOT NULL DEFAULT ''")
     if "auc" not in {row[1] for row in db.execute("PRAGMA table_info(taste)")}:
         db.execute("ALTER TABLE taste ADD COLUMN auc REAL")
     db.commit()

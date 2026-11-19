@@ -25,6 +25,9 @@
   describe TEXT [--top N]        a description as a vector, for searching
                                  the board by words
   describe --serve               the same, kept running: a line in, a line out
+  learn-tags [--tags N] [--most N]
+                                 which tags go with yours, asked of Danbooru
+                                 (kept; the tag network weighs it in)
   fetch-described TEXT [--source NAME]...
                                  candidates for a description: the tags
                                  closest to it, searched on the sites
@@ -220,7 +223,9 @@ def cmd_fetch(args, db):
         listed = blacklist_for(source.name)
         if listed:
             print(f"{source.name}: B.LAIR_QT's blacklist applies: " + ", ".join(sorted(listed)))
-    added = boorus.fetch_candidates(db, args.queries, args.per_query, ratings, blacklist_for, chosen)
+    searches = [[t] for t in args.tag] if args.tag else None
+    added = boorus.fetch_candidates(db, args.queries, args.per_query, ratings, blacklist_for, chosen,
+                                    searches=searches)
     print(f"added {added} candidates; run embed next")
 
 
@@ -250,6 +255,28 @@ def cmd_fetch_described(args, db):
                                     lambda name: library.blairqt_blacklist(name) | own, chosen,
                                     searches=clip_text.searches_for(tags, args.queries))
     print(f"added {added} candidates; run embed next")
+
+
+def cmd_learn_tags(args, db):
+    """What Danbooru knows about the user's most typical tags: which tags go
+    with them across the whole site. The next "train" weighs it in."""
+    from . import boorus, tagnet
+    kept = [t.split() for (t,) in db.execute(
+        "SELECT CASE WHEN tags != '' THEN tags ELSE guessed_tags END FROM images WHERE kind = 'library'") if t]
+    names = sorted({t for doc in kept for t in doc if tagnet.usable(t)})
+    if not names:
+        print("nothing kept has tags yet; import the library first")
+        return
+    try:
+        counts = boorus.tag_counts(names)
+    except OSError as error:
+        print(f"Danbooru could not be asked: {error}")
+        return
+    own = {t.lower() for t in args.block or []}
+    seeds = boorus.distinctive_tags(kept, counts, library.blairqt_blacklist("") | own, args.tags)
+    print(f"asking Danbooru which tags go with your {len(seeds)} most typical ones")
+    asked = boorus.learn_related(db, seeds, args.most)
+    print(f"asked about {asked} tags; known: {db.execute('SELECT COUNT(DISTINCT tag) FROM related_tags').fetchone()[0]}")
 
 
 def cmd_sources(args, db):
@@ -310,6 +337,42 @@ def cmd_train(args, db):
                    (MODEL_NAME, idx, pindb.to_blob(centroid), int((labels == idx).sum())))
     db.commit()
     print(f"{len(centroids)} interests, sizes {sorted(np.bincount(labels).tolist(), reverse=True)}")
+    train_tags(db, MODEL_NAME)
+
+
+def train_tags(db, model: str):
+    """The tag network from every picture's own tags (and what Danbooru says
+    about them, where asked), then tags for library pictures without any."""
+    from . import tagnet
+    real = [tags.split() for (tags,) in db.execute("SELECT tags FROM images WHERE tags != ''")]
+    pairs = tagnet.site_pairs(db)
+    net = tagnet.build(real, site_pairs=pairs)
+    if net is None:
+        print("too few tags for a tag network yet")
+        return
+    tagnet.save(db, net)
+    print(f"tag network: {len(net.tags)} tags" + (f", {len(pairs)} pairs from Danbooru" if pairs else ""))
+
+    rows = db.execute(
+        "SELECT images.id, images.tags, images.kind, embeddings.vector FROM images JOIN embeddings"
+        " ON embeddings.image_id = images.id AND embeddings.model = ?", (model,)).fetchall()
+    tagged = [(r[1].split(), pindb.from_blob(r[3])) for r in rows if r[1]]
+    bare = [(r[0], pindb.from_blob(r[3])) for r in rows if not r[1] and r[2] == "library"]
+    if not tagged:
+        return
+    vectors = np.stack([v for _, v in tagged])
+    tags = [t for t, _ in tagged]
+    quality = tagnet.guess_quality(vectors, tags, net)
+    if bare:
+        guesses = tagnet.guess_tags(np.stack([v for _, v in bare]), vectors, tags, net)
+        db.executemany("UPDATE images SET guessed_tags = ? WHERE id = ?",
+                       [(" ".join(g), image_id) for (image_id, _), g in zip(bare, guesses)])
+        db.commit()
+        given = sum(1 for g in guesses if g)
+        line = f"guessed tags for {given} of {len(bare)} pictures without any"
+        if quality:
+            line += f" (tried on pictures with tags: {quality[0]:.0%} of guesses right, {quality[1]:.0%} of tags found)"
+        print(line)
 
 
 def cmd_status(args, db):
@@ -358,8 +421,15 @@ def main(argv=None):
                    help="a site to search, by its name in B.LAIR_QT (again for more; Danbooru without)")
     p.add_argument("--block", metavar="TAG", action="append",
                    help="a tag left out besides B.LAIR_QT's blacklist (again for more)")
+    p.add_argument("--tag", metavar="TAG", action="append",
+                   help="search for this tag instead of the most typical ones (again for more)")
     p.set_defaults(run=cmd_fetch)
     sub.add_parser("sources", help="the sites HOARD knows").set_defaults(run=cmd_sources)
+    p = sub.add_parser("learn-tags", help="Danbooru's related tags for your most typical ones")
+    p.add_argument("--tags", type=int, default=30, help="how many of the most typical tags to know about")
+    p.add_argument("--most", type=int, default=15, help="how many to ask about this time (one a second)")
+    p.add_argument("--block", metavar="TAG", action="append")
+    p.set_defaults(run=cmd_learn_tags)
     p = sub.add_parser("fetch-described", help="pictures for a description, from the sites")
     p.add_argument("text")
     p.add_argument("--tags", type=int, default=3, help="how many of the closest tags to use")

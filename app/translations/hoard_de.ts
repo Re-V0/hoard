@@ -333,8 +333,20 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
             <translation>Noch kein Bild hat einen Vektor - „Neue suchen“ berechnet sie.</translation>
         </message>
         <message>
+            <source>Tag: %1</source>
+            <translation>Tag: %1</translation>
+        </message>
+        <message>
+            <source>Nothing here has this tag yet. “Look on the sites” searches for it.</source>
+            <translation>Hier hat noch nichts diesen Tag. „Auf den Seiten suchen“ sucht danach.</translation>
+        </message>
+        <message>
             <source>Page %1 of %2</source>
             <translation>Seite %1 von %2</translation>
+        </message>
+        <message>
+            <source>Searches the chosen sites for this tag</source>
+            <translation>Sucht diesen Tag auf den gewählten Seiten</translation>
         </message>
         <message numerus="yes">
             <source>%n suggestion(s); taste model, interests: %1</source>
@@ -405,6 +417,13 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
             <translation>
                 <numerusform>%n Vorschlag; Interessen: %1; auf unbekannten Bildern trennt das Geschmacksmodell Behaltenes von anderem in %2% der Fälle</numerusform>
                 <numerusform>%n Vorschläge; Interessen: %1; auf unbekannten Bildern trennt das Geschmacksmodell Behaltenes von anderem in %2% der Fälle</numerusform>
+            </translation>
+        </message>
+        <message numerus="yes">
+            <source>%n picture(s) with this tag; “Look on the sites” finds more</source>
+            <translation>
+                <numerusform>%n Bild mit diesem Tag; „Auf den Seiten suchen“ findet mehr</numerusform>
+                <numerusform>%n Bilder mit diesem Tag; „Auf den Seiten suchen“ findet mehr</numerusform>
             </translation>
         </message>
         <message>
@@ -530,6 +549,29 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
         <message>
             <source>python3 could not be started: %1</source>
             <translation>python3 ließ sich nicht starten: %1</translation>
+        </message>
+        <message>
+            <source>Tags (guessed)</source>
+            <translation>Tags (geraten)</translation>
+        </message>
+        <message>
+            <source>Tags</source>
+            <translation>Tags</translation>
+        </message>
+        <message numerus="yes">
+            <source>…and %n more</source>
+            <translation>
+                <numerusform>…und %n weitere</numerusform>
+                <numerusform>…und %n weitere</numerusform>
+            </translation>
+        </message>
+        <message>
+            <source>Related</source>
+            <translation>Verwandt</translation>
+        </message>
+        <message>
+            <source>Goes with this picture's tags; a click shows it, and the sites can be searched for it</source>
+            <translation>Passt zu den Tags dieses Bildes; ein Klick zeigt ihn, und die Seiten lassen sich danach durchsuchen</translation>
         </message>
         <message>
             <source>“%1” failed - details in the ML log.</source>

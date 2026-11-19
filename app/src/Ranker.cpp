@@ -228,6 +228,42 @@ QSet<QString> blairqtBlacklist(const QString &source, const QString &settingsPat
     return tags;
 }
 
+QStringList relatedTags(const TagNet &net, const QStringList &tags, int count)
+{
+    if (net.isEmpty() || count <= 0)
+        return {};
+    const int dim = net.vectors.dim;
+    float most = 0.0f;
+    for (const float c : net.counts)
+        most = std::max(most, c);
+    std::vector<float> picture(size_t(dim), 0.0f);
+    QSet<int> own;
+    for (const QString &tag : tags) {
+        const int row = net.index.value(tag, -1);
+        if (row < 0 || own.contains(row))
+            continue;
+        own.insert(row);
+        const float weight = std::log((most + 1.0f) / (1.0f + net.counts[size_t(row)]));
+        const float *v = net.vectors.row(row);
+        for (int i = 0; i < dim; ++i)
+            picture[size_t(i)] += weight * v[i];
+    }
+    if (own.isEmpty())
+        return {};
+    std::vector<std::pair<float, int>> scored;
+    for (int r = 0; r < net.vectors.rows(); ++r) {
+        if (!own.contains(r))
+            scored.emplace_back(dot(picture.data(), net.vectors.row(r), dim), r);
+    }
+    const size_t keep = std::min(scored.size(), size_t(count));
+    std::partial_sort(scored.begin(), scored.begin() + qsizetype(keep), scored.end(),
+                      [](const auto &a, const auto &b) { return a.first > b.first; });
+    QStringList found;
+    for (size_t i = 0; i < keep; ++i)
+        found.append(net.tags.at(scored[i].second));
+    return found;
+}
+
 Blacklist loadBlacklist(const QStringList &extra, const QString &settingsPath)
 {
     const QString path = settingsPath.isEmpty()

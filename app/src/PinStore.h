@@ -41,6 +41,7 @@ public:
     const Matrix &vectors() const { return m_vectors; }
     const Taste &taste() const { return m_taste; }
     const Matrix &interests() const { return m_interests; }
+    const TagNet &tagNet() const { return m_tagNet; }
     // Index into pins() of a vector row, or -1.
     int pinOfRow(int row) const { return m_pinOfRow.value(row, -1); }
     // The index of the pin with this database id, or -1.
@@ -57,5 +58,6 @@ private:
     Matrix m_vectors;
     Taste m_taste;
     Matrix m_interests;
+    TagNet m_tagNet;
     QHash<int, int> m_pinOfRow;
 };

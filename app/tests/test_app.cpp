@@ -42,6 +42,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QUuid>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <iostream>
@@ -525,7 +526,7 @@ void testLibrarySource()
     check("without the model, a no to the download plans nothing", window.plan(true).isEmpty() && modelAsked == 1);
     modelAnswer = true;
     const QList<QStringList> full = window.plan(true);
-    const QList<QStringList> expected{Library::setup().importCommand(),
+    const QList<QStringList> expected{Library::setup().importCommand(), {QStringLiteral("learn-tags")},
                                       {QStringLiteral("fetch"), QStringLiteral("--source"), QStringLiteral("Danbooru")},
                                       {QStringLiteral("fetch-model")}, {QStringLiteral("embed")}, {QStringLiteral("train")}};
     check("a yes downloads it before the vectors", full == expected);
@@ -956,6 +957,68 @@ void testBlacklistAndSearch()
     QFile::remove(Library::settingsPath());
 }
 
+
+void testTags()
+{
+    begin("The tag network: related tags and the pictures of a tag");
+    TagNet net;
+    net.vectors.dim = 2;
+    const QList<QPair<QString, std::array<float, 2>>> rows{
+        {QStringLiteral("hat"), {1.0f, 0.0f}}, {QStringLiteral("tricorne"), {0.95f, 0.31f}},
+        {QStringLiteral("bloodborne"), {0.9f, 0.43f}}, {QStringLiteral("cat"), {0.0f, 1.0f}}};
+    for (const auto &[tag, vector] : rows) {
+        net.index.insert(tag, int(net.tags.size()));
+        net.tags.append(tag);
+        net.vectors.append(vector.data());
+        net.counts.push_back(5.0f);
+    }
+    check("the tags closest to a picture's, its own left out",
+          Ranker::relatedTags(net, {QStringLiteral("hat")}, 2) == QStringList({QStringLiteral("tricorne"), QStringLiteral("bloodborne")}),
+          Ranker::relatedTags(net, {QStringLiteral("hat")}, 2).join(QLatin1Char(' ')));
+    check("tags the network does not know give nothing", Ranker::relatedTags(net, {QStringLiteral("unknown")}, 3).isEmpty());
+    check("an empty network gives nothing", Ranker::relatedTags(TagNet(), {QStringLiteral("hat")}, 3).isEmpty());
+    check("a tag is searched on the sites with the chosen ones", Library::tagFetchCommand(QStringLiteral("tricorne")).mid(Library::fetchCommand().size())
+              == QStringList({QStringLiteral("--tag"), QStringLiteral("tricorne")}));
+
+    QTemporaryDir dir;
+    const QString path = boardDatabase(dir, 4);
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("tags"));
+        db.setDatabaseName(path);
+        db.open();
+        QSqlQuery q(db);
+        q.exec(QStringLiteral("UPDATE images SET tags = 'hat coat' WHERE id IN (2, 3)"));
+        q.exec(QStringLiteral("UPDATE images SET tags = '', guessed_tags = 'hat' WHERE id = 1"));
+        q.prepare(QStringLiteral("INSERT INTO tag_vectors VALUES (?, ?, 3)"));
+        for (const auto &[tag, vector] : rows) {
+            q.addBindValue(tag);
+            q.addBindValue(QByteArray(reinterpret_cast<const char *>(vector.data()), 8));
+            q.exec();
+        }
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(QStringLiteral("tags"));
+    MainWindow window(path);
+    window.pythonHook = [](const QList<QStringList> &) {};
+    check("the window reads the tag network", window.store().tagNet().tags.size() == 4
+              && window.store().tagNet().vectors.dim == 2);
+    const int kept = window.store().indexOfId(1);
+    check("and a picture's guessed tags", kept >= 0 && window.store().pins().at(kept).guessedTags == QLatin1String("hat"));
+    window.showTag(QStringLiteral("hat"));
+    QVector<qint64> shown;
+    for (const int index : window.allItems())
+        shown.append(window.store().pins().at(index).id);
+    std::sort(shown.begin(), shown.end());
+    check("a tag shows the pictures with it, guessed ones too", window.mode() == MainWindow::Mode::Tag
+              && shown == QVector<qint64>({1, 2, 3}), QString::number(shown.size()));
+    QPushButton *look = nullptr;
+    for (QPushButton *button : window.findChildren<QPushButton *>()) {
+        if (button->text() == QLatin1String("Look on the sites"))
+            look = button;
+    }
+    check("and offers to look for it on the sites", look && look->isVisibleTo(&window));
+}
+
 void testTranslations()
 {
     begin("Languages");
@@ -1047,6 +1110,7 @@ int main(int argc, char **argv)
     testSites();
     testThemes();
     testBlacklistAndSearch();
+    testTags();
     testTranslations();
     std::cout << (failures ? "\nFAILED checks: " : "\nall checks passed: ") << failures << "\n";
     return failures == 0 ? 0 : 1;
