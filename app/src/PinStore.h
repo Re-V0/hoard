@@ -20,7 +20,10 @@
 class PinStore {
 public:
     // The embedding model the app reads vectors of.
-    static constexpr const char *kModel = "clip-vit-b32";
+    // What the tags say (taste, interests, "more like this" by tags) and
+    // what CLIP sees (the add-on: likeness of pictures, descriptions).
+    static constexpr const char *kModel = "tags-v1";
+    static constexpr const char *kClipModel = "clip-vit-b32";
 
     PinStore();
     ~PinStore();
@@ -44,6 +47,9 @@ public:
     const TagNet &tagNet() const { return m_tagNet; }
     // Index into pins() of a vector row, or -1.
     int pinOfRow(int row) const { return m_pinOfRow.value(row, -1); }
+    const Matrix &clipVectors() const { return m_clipVectors; }
+    int pinOfClipRow(int row) const { return m_pinOfClipRow.value(row, -1); }
+    bool hasClip() const { return m_clipVectors.rows() > 0; }
     // The index of the pin with this database id, or -1.
     int indexOfId(qint64 id) const;
 
@@ -60,4 +66,6 @@ private:
     Matrix m_interests;
     TagNet m_tagNet;
     QHash<int, int> m_pinOfRow;
+    Matrix m_clipVectors;
+    QHash<int, int> m_pinOfClipRow;
 };

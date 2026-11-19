@@ -266,10 +266,6 @@ Point to a folder of pictures you like: HOARD will learn your taste from them. T
             <translation>Без библиотеки учиться не на чем — выберите её в меню.</translation>
         </message>
         <message>
-            <source>Without the CLIP model pictures have no vectors - there is nothing to compare.</source>
-            <translation>Без модели CLIP у изображений нет векторов — сравнивать нечего.</translation>
-        </message>
-        <message>
             <source>No site chosen: “Find new” only reads the library.</source>
             <translation>Сайт не выбран: «Найти новые» только читает библиотеку.</translation>
         </message>
@@ -394,16 +390,60 @@ HOARD берёт изображения из библиотеки B.LAIR_QT и �
             <translation>У этого изображения ещё нет вектора — его вычислит «Найти новые».</translation>
         </message>
         <message>
-            <source>Searching needs the CLIP model - “Find new” downloads it.</source>
-            <translation>Для поиска нужна модель CLIP — её загрузит «Найти новые».</translation>
-        </message>
-        <message>
             <source>Reading the description…</source>
             <translation>Чтение описания…</translation>
         </message>
         <message>
             <source>Could not read the description - details in the ML log.</source>
             <translation>Не удалось прочитать описание — подробности в журнале ML.</translation>
+        </message>
+        <message>
+            <source>CLIP add-on…</source>
+            <translation>Дополнение CLIP…</translation>
+        </message>
+        <message>
+            <source>CLIP add-on</source>
+            <translation>Дополнение CLIP</translation>
+        </message>
+        <message>
+            <source>&lt;p&gt;HOARD learns your taste from tags. The CLIP add-on also lets it see the pictures: “more like this” by how they look, searching by a description, tags for pictures from folders, the same picture found on two sites.&lt;/p&gt;&lt;p&gt;%1 PyTorch&lt;br&gt;%2 the CLIP model (338 MB)&lt;br&gt;%3 the vocabulary for descriptions (1.3 MB)&lt;/p&gt;&lt;p&gt;The add-on is &lt;b&gt;%4&lt;/b&gt;.&lt;/p&gt;</source>
+            <translation>&lt;p&gt;HOARD изучает ваш вкус по тегам. Дополнение CLIP позволяет ему также видеть изображения: «ещё такие» по внешнему виду, поиск по описанию, теги для изображений из папок, одно и то же изображение на двух сайтах.&lt;/p&gt;&lt;p&gt;%1 PyTorch&lt;br&gt;%2 модель CLIP (338 МБ)&lt;br&gt;%3 словарь для описаний (1,3 МБ)&lt;/p&gt;&lt;p&gt;Дополнение &lt;b&gt;%4&lt;/b&gt;.&lt;/p&gt;</translation>
+        </message>
+        <message>
+            <source>on</source>
+            <translation>включено</translation>
+        </message>
+        <message>
+            <source>off</source>
+            <translation>выключено</translation>
+        </message>
+        <message>
+            <source>Turn on</source>
+            <translation>Включить</translation>
+        </message>
+        <message>
+            <source>Turn off</source>
+            <translation>Выключить</translation>
+        </message>
+        <message>
+            <source>Remove its files</source>
+            <translation>Удалить его файлы</translation>
+        </message>
+        <message>
+            <source>The add-on needs PyTorch for python3. On Arch: &lt;b&gt;sudo pacman -S python-pytorch&lt;/b&gt; (or python-pytorch-cuda); elsewhere: &lt;b&gt;pip install torch&lt;/b&gt;. Then turn it on again.</source>
+            <translation>Дополнению нужен PyTorch для python3. В Arch: &lt;b&gt;sudo pacman -S python-pytorch&lt;/b&gt; (или python-pytorch-cuda); в других системах: &lt;b&gt;pip install torch&lt;/b&gt;. Затем включите его снова.</translation>
+        </message>
+        <message>
+            <source>The CLIP add-on is off; HOARD works on tags.</source>
+            <translation>Дополнение CLIP выключено; HOARD работает по тегам.</translation>
+        </message>
+        <message>
+            <source>Delete the CLIP model and vocabulary from %1? They can be downloaded again.</source>
+            <translation>Удалить модель CLIP и словарь из %1? Их можно загрузить снова.</translation>
+        </message>
+        <message>
+            <source>The CLIP add-on's files are deleted; HOARD works on tags.</source>
+            <translation>Файлы дополнения CLIP удалены; HOARD работает по тегам.</translation>
         </message>
         <message>
             <source>The language changes when the current task is done.</source>
@@ -432,6 +472,10 @@ HOARD берёт изображения из библиотеки B.LAIR_QT и �
                 <numerusform>%n изображения с этим тегом; «Искать на сайтах» найдёт ещё</numerusform>
                 <numerusform>%n изображений с этим тегом; «Искать на сайтах» найдёт ещё</numerusform>
             </translation>
+        </message>
+        <message>
+            <source>Searching by description needs the CLIP add-on (☰ → CLIP add-on).</source>
+            <translation>Для поиска по описанию нужно дополнение CLIP (☰ → Дополнение CLIP).</translation>
         </message>
         <message>
             <source>Without CLIP's vocabulary a description cannot be read.</source>

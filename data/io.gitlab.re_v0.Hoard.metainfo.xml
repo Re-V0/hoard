@@ -18,9 +18,10 @@
       other booru sites B.LAIR_QT knows, its plugins included.
     </p>
     <p>
-      Everything runs on your computer. The similarity of pictures comes from
-      OpenAI's CLIP model, whose weights (MIT licence, 338 MB) are downloaded
-      on first use after asking; they are not part of HOARD.
+      Everything runs on your computer. Taste is learnt from the pictures'
+      tags. An optional add-on, OpenAI's CLIP model (MIT licence, 338 MB,
+      downloaded after asking, not part of HOARD), also compares the
+      pictures by how they look and finds them by a description.
     </p>
   </description>
   <launchable type="desktop-id">io.gitlab.re_v0.Hoard.desktop</launchable>
@@ -33,6 +34,14 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.6.0" date="2026-11-19">
+      <description>
+        <p>Taste is learnt from tags, and CLIP becomes an optional add-on: HOARD
+        needs no PyTorch and no model to run. With the add-on: "more like this"
+        by look, search by description, tags for pictures from folders,
+        duplicates across sites.</p>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-11-19">
       <description>
         <p>A tag network learnt from which tags go together, with Danbooru's

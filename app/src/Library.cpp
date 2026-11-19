@@ -18,6 +18,7 @@
 #include <QLocale>
 #include <QObject>
 #include <QPalette>
+#include <QProcess>
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
@@ -35,6 +36,8 @@ const QString kSuggestFromKey = QStringLiteral("sites/suggestFrom");
 const QString kThemeKey = QStringLiteral("theme");
 const QString kLanguageKey = QStringLiteral("language");
 const QString kBlacklistKey = QStringLiteral("blacklist/tags");
+const QString kClipKey = QStringLiteral("clip/enabled");
+const ClipState *testClipState = nullptr;
 
 QSettings settings()
 {
@@ -496,6 +499,46 @@ void setOwnBlacklist(const QStringList &tags)
 QString vocabFile()
 {
     return cacheDirectory() + QStringLiteral("/models/bpe_simple_vocab_16e6.txt.gz");
+}
+
+// --- the CLIP add-on -----------------------------------------------------------
+
+ClipState clipState()
+{
+    if (testClipState)
+        return *testClipState;
+    ClipState state;
+    state.model = QFileInfo(modelFile()).isFile();
+    state.vocab = QFileInfo(vocabFile()).isFile();
+    // Whether python3 can import them, without importing them (PyTorch takes
+    // a second to load).
+    QProcess python;
+    python.start(QStringLiteral("python3"), {QStringLiteral("-c"),
+        QStringLiteral("import importlib.util as u; print(bool(u.find_spec('torch')), bool(u.find_spec('regex')))")});
+    if (python.waitForFinished(10000)) {
+        const QStringList answer = QString::fromUtf8(python.readAllStandardOutput()).split(QLatin1Char(' '));
+        state.torch = answer.value(0).trimmed() == QLatin1String("True");
+        state.regex = answer.value(1).trimmed() == QLatin1String("True");
+    }
+    return state;
+}
+
+void setClipStateForTests(const ClipState *state)
+{
+    testClipState = state;
+}
+
+bool clipEnabled()
+{
+    const QSettings s = settings();
+    if (s.contains(kClipKey))
+        return s.value(kClipKey).toBool();
+    return QFileInfo(modelFile()).isFile();
+}
+
+void setClipEnabled(bool on)
+{
+    store(kClipKey, on);
 }
 
 // --- theme -------------------------------------------------------------------

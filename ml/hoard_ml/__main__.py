@@ -31,7 +31,9 @@
   fetch-described TEXT [--source NAME]...
                                  candidates for a description: the tags
                                  closest to it, searched on the sites
-  train                          the taste model and the interest clusters
+  train                          the tag network, the pictures in tag space,
+                                 the taste model and the interests
+  capabilities                   whether the CLIP add-on can run here
   status                         what the database holds
 """
 
@@ -306,11 +308,28 @@ def training_set(db, model: str):
 
 
 def cmd_train(args, db):
-    from .clip_vision import MODEL_NAME
-    ids, x, y, w = training_set(db, MODEL_NAME)
+    """The tag network, then - with the CLIP add-on - tags for pictures that
+    have none, then every picture in tag space, and on that the taste model
+    and the interests. Taste needs no CLIP: on pictures with tags it scores
+    as well from the tags as from CLIP's vectors (held-out AUC 0.85/0.84)."""
+    from . import tagnet
+    train_tag_network(db)
+    if pindb.has_vectors(db, pindb.CLIP_MODEL):
+        guess_missing_tags(db, pindb.CLIP_MODEL)
+    pictures = tagnet.write_tag_space(db, pindb.TAG_MODEL)
+    print(f"{pictures} pictures in tag space")
+    train_taste(db, pindb.TAG_MODEL)
+    # Taste on CLIP's vectors (HOARD before 0.6) is not read any more.
+    db.execute("DELETE FROM taste WHERE model != ?", (pindb.TAG_MODEL,))
+    db.execute("DELETE FROM clusters WHERE model != ?", (pindb.TAG_MODEL,))
+    db.commit()
+
+
+def train_taste(db, model_name: str):
+    ids, x, y, w = training_set(db, model_name)
     positives, negatives = int(y.sum()), int(len(y) - y.sum())
     if positives == 0:
-        print("nothing kept or liked has a vector yet; import and embed first")
+        print("nothing kept or liked has tags or a vector yet; import first")
         return
     if negatives > 0:
         model = taste.train_logistic(x, y, w)
@@ -319,7 +338,7 @@ def cmd_train(args, db):
         auc = None if check is None or np.isnan(check[0]) else check[0]
         db.execute("INSERT OR REPLACE INTO taste (model, weights, bias, positives, negatives, trained_at, auc)"
                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                   (MODEL_NAME, pindb.to_blob(model.weights), model.bias, positives, negatives, pindb.now(), auc))
+                   (model_name, pindb.to_blob(model.weights), model.bias, positives, negatives, pindb.now(), auc))
         line = f"taste model: {positives} kept, {negatives} not"
         if check is None:
             line += "; too few pictures to test it on unseen ones"
@@ -331,48 +350,71 @@ def cmd_train(args, db):
 
     kept = x[y == 1]
     centroids, labels = taste.kmeans(kept, taste.cluster_count(len(kept)))
-    db.execute("DELETE FROM clusters WHERE model = ?", (MODEL_NAME,))
+    db.execute("DELETE FROM clusters WHERE model = ?", (model_name,))
     for idx, centroid in enumerate(centroids):
         db.execute("INSERT INTO clusters VALUES (?, ?, ?, ?)",
-                   (MODEL_NAME, idx, pindb.to_blob(centroid), int((labels == idx).sum())))
+                   (model_name, idx, pindb.to_blob(centroid), int((labels == idx).sum())))
     db.commit()
     print(f"{len(centroids)} interests, sizes {sorted(np.bincount(labels).tolist(), reverse=True)}")
-    train_tags(db, MODEL_NAME)
 
 
-def train_tags(db, model: str):
-    """The tag network from every picture's own tags (and what Danbooru says
-    about them, where asked), then tags for library pictures without any."""
+def train_tag_network(db):
+    """Which tags go together, from every picture's own tags (and what
+    Danbooru says about them, where asked)."""
     from . import tagnet
     real = [tags.split() for (tags,) in db.execute("SELECT tags FROM images WHERE tags != ''")]
     pairs = tagnet.site_pairs(db)
     net = tagnet.build(real, site_pairs=pairs)
     if net is None:
         print("too few tags for a tag network yet")
-        return
+        return None
     tagnet.save(db, net)
     print(f"tag network: {len(net.tags)} tags" + (f", {len(pairs)} pairs from Danbooru" if pairs else ""))
+    return net
 
+
+def guess_missing_tags(db, model: str):
+    """Tags for library pictures without any, from their nearest tagged
+    pictures in CLIP's space (the add-on)."""
+    from . import tagnet
+    net = tagnet.load(db)
     rows = db.execute(
         "SELECT images.id, images.tags, images.kind, embeddings.vector FROM images JOIN embeddings"
         " ON embeddings.image_id = images.id AND embeddings.model = ?", (model,)).fetchall()
     tagged = [(r[1].split(), pindb.from_blob(r[3])) for r in rows if r[1]]
     bare = [(r[0], pindb.from_blob(r[3])) for r in rows if not r[1] and r[2] == "library"]
-    if not tagged:
+    if not tagged or not bare:
         return
     vectors = np.stack([v for _, v in tagged])
     tags = [t for t, _ in tagged]
     quality = tagnet.guess_quality(vectors, tags, net)
-    if bare:
-        guesses = tagnet.guess_tags(np.stack([v for _, v in bare]), vectors, tags, net)
-        db.executemany("UPDATE images SET guessed_tags = ? WHERE id = ?",
-                       [(" ".join(g), image_id) for (image_id, _), g in zip(bare, guesses)])
-        db.commit()
-        given = sum(1 for g in guesses if g)
-        line = f"guessed tags for {given} of {len(bare)} pictures without any"
-        if quality:
-            line += f" (tried on pictures with tags: {quality[0]:.0%} of guesses right, {quality[1]:.0%} of tags found)"
-        print(line)
+    guesses = tagnet.guess_tags(np.stack([v for _, v in bare]), vectors, tags, net)
+    db.executemany("UPDATE images SET guessed_tags = ? WHERE id = ?",
+                   [(" ".join(g), image_id) for (image_id, _), g in zip(bare, guesses)])
+    db.commit()
+    given = sum(1 for g in guesses if g)
+    line = f"guessed tags for {given} of {len(bare)} pictures without any"
+    if quality:
+        line += f" (tried on pictures with tags: {quality[0]:.0%} of guesses right, {quality[1]:.0%} of tags found)"
+    print(line)
+
+
+def train_tags(db, model: str):
+    """The tag network and guessed tags (kept for older callers)."""
+    train_tag_network(db)
+    guess_missing_tags(db, model)
+
+
+def cmd_capabilities(args, db):
+    """What this Python can do, for the window: the CLIP add-on needs
+    PyTorch, its model, and for descriptions the regex package and CLIP's
+    vocabulary. Nothing is imported to find out."""
+    import importlib.util
+    from . import paths as where
+    print(f"torch: {'yes' if importlib.util.find_spec('torch') else 'no'}")
+    print(f"regex: {'yes' if importlib.util.find_spec('regex') else 'no'}")
+    print(f"model: {'yes' if (where.model_dir() / 'ViT-B-32.pt').exists() else 'no'}")
+    print(f"vocab: {'yes' if (where.model_dir() / 'bpe_simple_vocab_16e6.txt.gz').exists() else 'no'}")
 
 
 def cmd_status(args, db):
@@ -448,6 +490,7 @@ def main(argv=None):
     p.add_argument("--top", type=int, default=0, help="also list the best matching pictures")
     p.set_defaults(run=cmd_describe)
     sub.add_parser("train").set_defaults(run=cmd_train)
+    sub.add_parser("capabilities", help="whether the CLIP add-on can run here").set_defaults(run=cmd_capabilities)
     sub.add_parser("status").set_defaults(run=cmd_status)
     args = parser.parse_args(argv)
     db = pindb.connect()

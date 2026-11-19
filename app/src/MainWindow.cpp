@@ -129,7 +129,8 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
     m_searchBox->setClearButtonEnabled(true);
     m_searchBox->setMinimumWidth(260);
     m_searchBox->setMaximumWidth(420);
-    toolbar->addWidget(m_searchBox);
+    m_searchAction = toolbar->addWidget(m_searchBox);
+    m_searchAction->setVisible(Library::clipEnabled());
     // Clicking into the box starts reading descriptions already.
     m_searchBox->installEventFilter(this);
     connect(m_searchBox, &QLineEdit::returnPressed, this, [this]() { searchByDescription(m_searchBox->text()); });
@@ -267,6 +268,7 @@ void MainWindow::buildMenu(QToolButton *button)
     menu->addAction(tr("Library…"), this, &MainWindow::editLibrary);
     menu->addAction(tr("Sites…"), this, &MainWindow::editSites);
     menu->addAction(tr("Blacklist…"), this, &MainWindow::editBlacklist);
+    menu->addAction(tr("CLIP add-on…"), this, &MainWindow::editClip);
     menu->addAction(tr("Folder for saved pictures…"), this, &MainWindow::chooseSaveFolder);
     QAction *saveToBlairqt = menu->addAction(tr("Save into B.LAIR_QT's download folder"), this, [this]() {
         Library::setSaveFolder({});
@@ -332,8 +334,12 @@ void MainWindow::firstStart()
     }
     // Quietly: pictures B.LAIR_QT saved since, and files gone from it.
     const Library::Setup library = Library::setup();
-    if (!library.isEmpty() && QFileInfo(Library::modelFile()).isFile())
-        runPython({library.importCommand(), {QStringLiteral("embed")}}, false);
+    if (library.isEmpty())
+        return;
+    QList<QStringList> commands{library.importCommand()};
+    if (Library::clipEnabled() && QFileInfo(Library::modelFile()).isFile())
+        commands.append({QStringLiteral("embed")});
+    runPython(commands, false);
 }
 
 QList<QStringList> MainWindow::plan(bool fetchCandidates)
@@ -354,14 +360,9 @@ QList<QStringList> MainWindow::plan(bool fetchCandidates)
         commands.append(Library::learnTagsCommand());
         commands.append(Library::fetchCommand());
     }
-    if (!QFileInfo(Library::modelFile()).isFile()) {
-        if (!askToDownloadModel || !askToDownloadModel()) {
-            statusBar()->showMessage(tr("Without the CLIP model pictures have no vectors - there is nothing to compare."));
-            return {};
-        }
-        commands.append({QStringLiteral("fetch-model")});
-    }
-    commands.append({QStringLiteral("embed")});
+    // CLIP's vectors only with the add-on; taste needs the tags alone.
+    if (Library::clipEnabled() && QFileInfo(Library::modelFile()).isFile())
+        commands.append({QStringLiteral("embed")});
     commands.append({QStringLiteral("train")});
     return commands;
 }
@@ -391,6 +392,70 @@ void MainWindow::editSites()
     statusBar()->showMessage(dialog.chosen().isEmpty()
         ? tr("No site chosen: “Find new” only reads the library.")
         : tr("Suggestions from: %1").arg(dialog.chosen().join(QStringLiteral(", "))));
+}
+
+void MainWindow::editClip()
+{
+    const Library::ClipState state = Library::clipState();
+    QMessageBox box(this);
+    box.setWindowTitle(tr("CLIP add-on"));
+    box.setTextFormat(Qt::RichText);
+    const auto yes = [](bool ok) { return ok ? QStringLiteral("✔") : QStringLiteral("✘"); };
+    box.setText(tr("<p>HOARD learns your taste from tags. The CLIP add-on also lets it see the pictures: "
+                   "“more like this” by how they look, searching by a description, tags for pictures from "
+                   "folders, the same picture found on two sites.</p>"
+                   "<p>%1 PyTorch<br>%2 the CLIP model (338 MB)<br>%3 the vocabulary for descriptions (1.3 MB)</p>"
+                   "<p>The add-on is <b>%4</b>.</p>")
+                    .arg(yes(state.torch), yes(state.model), yes(state.vocab),
+                         Library::clipEnabled() ? tr("on") : tr("off")));
+    box.setInformativeText(modelNotice());
+    QPushButton *on = nullptr;
+    QPushButton *off = nullptr;
+    QPushButton *remove = nullptr;
+    if (!Library::clipEnabled() || !state.model)
+        on = box.addButton(tr("Turn on"), QMessageBox::AcceptRole);
+    if (Library::clipEnabled())
+        off = box.addButton(tr("Turn off"), QMessageBox::DestructiveRole);
+    if (state.model || state.vocab)
+        remove = box.addButton(tr("Remove its files"), QMessageBox::DestructiveRole);
+    box.addButton(QMessageBox::Close);
+    box.exec();
+
+    if (box.clickedButton() == on && on) {
+        if (!state.torch) {
+            QMessageBox::information(this, tr("CLIP add-on"),
+                tr("The add-on needs PyTorch for python3. On Arch: <b>sudo pacman -S python-pytorch</b> "
+                   "(or python-pytorch-cuda); elsewhere: <b>pip install torch</b>. Then turn it on again."));
+            return;
+        }
+        QList<QStringList> commands;
+        if (!state.model) {
+            if (!askToDownloadModel || !askToDownloadModel())
+                return;
+            commands.append({QStringLiteral("fetch-model")});
+        }
+        Library::setClipEnabled(true);
+        m_searchAction->setVisible(true);
+        commands.append({QStringLiteral("embed")});
+        commands.append({QStringLiteral("train")});
+        runPython(commands);
+    } else if (box.clickedButton() == off && off) {
+        Library::setClipEnabled(false);
+        m_searchAction->setVisible(false);
+        statusBar()->showMessage(tr("The CLIP add-on is off; HOARD works on tags."));
+        refresh();
+    } else if (box.clickedButton() == remove && remove) {
+        const auto answer = QMessageBox::question(this, tr("CLIP add-on"),
+            tr("Delete the CLIP model and vocabulary from %1? They can be downloaded again.")
+                .arg(QDir::toNativeSeparators(Library::cacheDirectory())));
+        if (answer != QMessageBox::Yes)
+            return;
+        QFile::remove(Library::modelFile());
+        QFile::remove(Library::vocabFile());
+        Library::setClipEnabled(false);
+        m_searchAction->setVisible(false);
+        statusBar()->showMessage(tr("The CLIP add-on's files are deleted; HOARD works on tags."));
+    }
 }
 
 void MainWindow::editBlacklist()
@@ -480,6 +545,7 @@ void MainWindow::display(const View &view, bool remember)
         Ranker::FeedInput input;
         input.pins = &pins;
         input.vectors = &m_store.vectors();
+        input.duplicates = Library::clipEnabled() ? &m_store.clipVectors() : nullptr;
         input.taste = &m_store.taste();
         input.interests = &m_store.interests();
         input.blacklist = m_blacklist;
@@ -510,9 +576,12 @@ void MainWindow::display(const View &view, bool remember)
     case Mode::Similar: {
         const Pin &pin = pins.at(view.pin);
         items.append(view.pin);
-        const QVector<int> rows = Ranker::similar(m_store.vectors(), pin.vectorRow, kSimilarCount);
+        // What it looks like, with the CLIP add-on; else what its tags say.
+        const bool byLook = pin.clipRow >= 0 && Library::clipEnabled();
+        const QVector<int> rows = byLook ? Ranker::similar(m_store.clipVectors(), pin.clipRow, kSimilarCount)
+                                         : Ranker::similar(m_store.vectors(), pin.vectorRow, kSimilarCount);
         for (const int row : rows) {
-            const int index = m_store.pinOfRow(row);
+            const int index = byLook ? m_store.pinOfClipRow(row) : m_store.pinOfRow(row);
             if (index >= 0 && pins.at(index).verdict >= 0 && !Ranker::isBlacklisted(pins.at(index), m_blacklist))
                 items.append(index);
         }
@@ -520,9 +589,9 @@ void MainWindow::display(const View &view, bool remember)
         break;
     }
     case Mode::Search: {
-        const QVector<int> rows = Ranker::nearest(m_store.vectors(), m_descriptions.value(view.query), kSearchCount);
+        const QVector<int> rows = Ranker::nearest(m_store.clipVectors(), m_descriptions.value(view.query), kSearchCount);
         for (const int row : rows) {
-            const int index = m_store.pinOfRow(row);
+            const int index = m_store.pinOfClipRow(row);
             if (index >= 0 && pins.at(index).verdict >= 0 && !Ranker::isBlacklisted(pins.at(index), m_blacklist))
                 items.append(index);
         }
@@ -633,7 +702,7 @@ void MainWindow::showSimilar(int pinIndex)
 {
     if (pinIndex < 0 || pinIndex >= m_store.pins().size())
         return;
-    if (m_store.pins().at(pinIndex).vectorRow < 0) {
+    if (m_store.pins().at(pinIndex).vectorRow < 0 && m_store.pins().at(pinIndex).clipRow < 0) {
         statusBar()->showMessage(tr("This picture has no vector yet - “Find new” makes it."));
         return;
     }
@@ -649,8 +718,8 @@ void MainWindow::searchByDescription(const QString &input)
         display({Mode::Search, -1, 0, text}, true);
         return;
     }
-    if (!QFileInfo(Library::modelFile()).isFile()) {
-        statusBar()->showMessage(tr("Searching needs the CLIP model - “Find new” downloads it."));
+    if (!Library::clipEnabled() || !QFileInfo(Library::modelFile()).isFile()) {
+        statusBar()->showMessage(tr("Searching by description needs the CLIP add-on (☰ → CLIP add-on)."));
         return;
     }
     const auto describeIt = [this, text]() { describe(text); };
@@ -688,7 +757,8 @@ void MainWindow::describe(const QString &text)
 
 bool MainWindow::startDescriber()
 {
-    if (pythonHook || !QFileInfo(Library::modelFile()).isFile() || !QFileInfo(Library::vocabFile()).isFile())
+    if (pythonHook || !Library::clipEnabled() || !QFileInfo(Library::modelFile()).isFile()
+        || !QFileInfo(Library::vocabFile()).isFile())
         return false;
     m_describer = new QProcess(this);
     m_describer->setWorkingDirectory(Library::mlDirectory());
@@ -755,7 +825,7 @@ void MainWindow::showTag(const QString &tag)
 
 void MainWindow::showDescription(const QString &text, const std::vector<float> &vector)
 {
-    if (int(vector.size()) != m_store.vectors().dim && m_store.vectors().dim > 0) {
+    if (int(vector.size()) != m_store.clipVectors().dim && m_store.clipVectors().dim > 0) {
         statusBar()->showMessage(tr("The description does not fit the pictures' vectors."), 5000);
         return;
     }
@@ -781,7 +851,7 @@ void MainWindow::refresh()
     View view{m_view.mode, -1, 0, m_view.query};
     if (view.mode == Mode::Similar) {
         view.pin = m_store.indexOfId(similarId);
-        if (view.pin < 0 || m_store.pins().at(view.pin).vectorRow < 0)
+        if (view.pin < 0 || (m_store.pins().at(view.pin).vectorRow < 0 && m_store.pins().at(view.pin).clipRow < 0))
             view = {Mode::Feed, -1, 0, {}};
     }
     display(view, false);

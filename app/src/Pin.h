@@ -28,8 +28,10 @@ struct Pin {
     QString rating;
     int width = 0;
     int height = 0;
-    // Row of its vector in PinStore::vectors(), or -1 without one.
+    // Row of its tag-space vector in PinStore::vectors(), or -1 without one.
     int vectorRow = -1;
+    // Row of its CLIP vector in PinStore::clipVectors() (the add-on), or -1.
+    int clipRow = -1;
     // +1 liked, -1 "not for me", 0 nothing said.
     int verdict = 0;
 

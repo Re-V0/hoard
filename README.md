@@ -12,9 +12,10 @@ now.
 
 Two halves that share one SQLite file:
 
-- **ml/** (Python) – embeds every picture with CLIP into 512 numbers,
-  fetches candidates from Danbooru, and trains the taste model:
-  a logistic regression and k-means, written out in numpy.
+- **ml/** (Python) – fetches candidates from the booru sites, learns which
+  tags go together and trains the taste model on the pictures' tags: a
+  logistic regression and k-means, written out in numpy. With the **CLIP
+  add-on** it also looks at the pictures (below).
 - **app/** (C++20, Qt 6) – the board itself: masonry columns, ranking,
   "more like this", likes and "not for me". It does no ML of its own, only
   dot products over the vectors the Python half stored.
@@ -37,7 +38,15 @@ of the suggestions **Find more** looks for new ones. Saving or copying
 leaves the board as it is - a saved picture stays in its place, marked
 "yours" - until **Refresh** (`F5`) or another view works it out again.
 
-**Describe a picture** (`Ctrl+F`) finds the pictures that fit a description
+**The CLIP add-on** (☰ → CLIP add-on) is optional: HOARD learns taste from
+tags alone - on pictures that have tags, as well as CLIP does (held-out AUC
+0.85 against 0.84). The add-on adds what tags cannot: "more like this" by
+how pictures look rather than by their tags, search by description, tags
+for pictures from folders (which have none), and the same picture found on
+two sites. It needs PyTorch (`python-pytorch`, optional in the package) and
+downloads CLIP's weights (338 MB) after saying what they are and whose.
+
+**Describe a picture** (`Ctrl+F`, with the add-on) finds the pictures that fit a description
 among the library and the suggestions: CLIP's text half turns the words
 into the same kind of vector as the pictures. It understands English best
 ("a girl reading in the rain"). At the end of the results **Look on the
@@ -106,27 +115,30 @@ The two programs stay in step both ways:
 Without B.LAIR_QT, saved pictures go to the chosen folder, the first
 library folder, or `~/Pictures/HOARD`.
 
-Before CLIP's weights are downloaded the window says what they are and
-whose, and asks; see [Models and licences](#models-and-licences).
+Before CLIP's weights are downloaded (the add-on) the window says what they
+are and whose, and asks; see [Models and licences](#models-and-licences).
 
 ## Quickstart
 
-Needs Qt 6 (Widgets, Sql, Concurrent), CMake 3.21+, Python 3 with PyTorch
-(CPU is enough), numpy and Pillow.
+Needs Qt 6 (Widgets, Sql, Concurrent, LinguistTools), CMake 3.21+, Python 3
+with numpy and Pillow. The CLIP add-on also wants PyTorch (CPU is enough)
+and, for descriptions, regex; the tests run it too.
 
 ```bash
 cmake -S . -B build -G Ninja && cmake --build build
 ./build/hoard
 ```
 
-The first start imports the library, offers the model and trains. After
-that **Find new** runs import, fetch, embed and train in a row; **Learn
-again** only trains. The same by hand, from `ml/`:
+The first start imports the library and trains. After that **Find new**
+runs import, learn-tags, fetch (embed, with the add-on) and train in a row;
+**Learn again** only trains. The same by hand, from `ml/`:
 
 ```bash
 python3 -m hoard_ml import-library     # B.LAIR_QT's library, read only
-python3 -m hoard_ml fetch-model        # CLIP ViT-B/32, 338 MB, once
 python3 -m hoard_ml fetch --source Danbooru --source Safebooru
+python3 -m hoard_ml train              # tag network, tag space, taste
+python3 -m hoard_ml capabilities       # can the CLIP add-on run here?
+python3 -m hoard_ml fetch-model        # the add-on: CLIP ViT-B/32, 338 MB, once
 python3 -m hoard_ml sources            # the sites it knows
 python3 -m hoard_ml describe "a cat" --top 5   # search by words
 python3 -m hoard_ml fetch-described "a cat on a sofa" --source Safebooru
@@ -164,27 +176,34 @@ previews (anything from before this was noted here).
 
 ## How it ranks
 
-1. **Embeddings.** CLIP's vision transformer (`ml/hoard_ml/clip_vision.py`,
-   OpenAI's weights) turns each picture into a unit vector; pictures that
-   look alike point the same way. CLIP sees every picture at the size of a
-   Danbooru preview: candidates are 360-pixel previews already, and a
-   picture of the library is scaled to one and saved as a JPEG first.
-   Otherwise the taste model would partly learn that kept pictures are
-   sharper. The board itself draws library pictures from their files.
-2. **Candidates.** The tags most typical of what you keep – frequent in
-   your library, rare on the site – are searched on Danbooru, one API call a
-   second. Only ratings g and s by default (`--ratings`), and B.LAIR_QT's
-   blacklist applies.
-3. **Taste.** A logistic regression learns from the vectors what you keep:
-   the library and your likes are positive, "not for me" negative, and the
-   candidates nobody judged weakly negative.
+1. **Candidates.** The tags most typical of what you keep – frequent in
+   your library, rare on the site – are searched on the chosen sites, one
+   API call a second, and a third of the searches go to related tags not
+   searched yet (the tag network, below). Only ratings g and s by default
+   (`--ratings`), and the blacklists apply.
+2. **Tag space.** Every picture becomes the set of its tags, a rare tag
+   weighing more than a common one (idf), as a unit vector. Pictures with
+   the same kind of tags point the same way. (Squeezed into the tag
+   network's few dimensions, tags predicted taste worse: AUC 0.75-0.83.)
+3. **Taste.** A logistic regression learns from those vectors what you
+   keep: the library and your likes are positive, "not for me" negative,
+   and the candidates nobody judged weakly negative. Its score on pictures
+   it did not learn from is in the status bar.
 4. **Interests.** k-means splits what you keep into a few groups, so that a
    big interest does not drown a small one: the feed takes turns between
    them.
 5. **The feed** orders candidates by taste score and closeness to an
-   interest, leaves out copies of what you keep (cosine ≥ 0.95) and gives
-   every fifth place to something less certain, so that it does not close
-   in on itself.
+   interest, gives every fifth place to something less certain, so that it
+   does not close in on itself, and - with the CLIP add-on - leaves out
+   copies of what you keep (CLIP cosine ≥ 0.95).
+
+**With the add-on**, CLIP's vision transformer
+(`ml/hoard_ml/clip_vision.py`, OpenAI's weights) also turns each picture
+into a vector of what it looks like. It sees every picture at the size of a
+Danbooru preview: candidates are previews already, and a picture of the
+library is scaled to one first - otherwise it would partly learn that kept
+pictures are sharper. Those vectors serve "more like this", descriptions,
+duplicates and the tags of pictures without any; taste stays on tags.
 
 ## The tag network
 
@@ -202,13 +221,14 @@ It is used where it adds something, measured on held-out pictures:
   and that are specific enough on the site (from bloodborne and hat:
   tricorne, lady_maria). The rest repeat the usual tags less.
 - **Related tags** for a picture, under the right click.
-- **Tags for pictures without any** (from folders): the tags of the
-  closest tagged pictures in CLIP's space, kept when enough of them agree
-  and when they fit the others. Tried on pictures that have tags: about
-  57 % of the guessed tags are right and a third of the real ones are found.
+- **Tags for pictures without any** (from folders; with the CLIP add-on):
+  the tags of the closest tagged pictures in CLIP's space, kept when
+  enough of them agree and when they fit the others. Tried on pictures that
+  have tags: about 57 % of the guessed tags are right and a third of the
+  real ones are found. Those pictures then take part in taste like any.
 
-It does not judge taste: CLIP alone tells kept from not kept as well as
-CLIP and tags together (held-out AUC 0.95 both), so the score stays CLIP's.
+Its vectors are not what taste is learnt on: they lose too much (above);
+the pictures' full tag sets are.
 
 ## Data
 

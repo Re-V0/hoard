@@ -13,6 +13,8 @@ and of `clip/simple_tokenizer.py`, from <https://github.com/openai/CLIP>:
 > Copyright (c) 2021 OpenAI — MIT License, full text in
 > [LICENSES/MIT-OpenAI-CLIP.txt](LICENSES/MIT-OpenAI-CLIP.txt).
 
+CLIP is HOARD's optional add-on: HOARD runs without it, on tags.
+
 **The weights** (`ViT-B-32.pt`, 353 976 522 bytes, SHA-256
 `40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af`) are
 OpenAI's release from the same repository, which puts them under no licence

@@ -92,10 +92,11 @@ QVector<FeedItem> feed(const FeedInput &input)
     const Matrix &vectors = *input.vectors;
     const int dim = vectors.dim;
 
+    const Matrix *same = input.duplicates && input.duplicates->rows() > 0 ? input.duplicates : nullptr;
     QVector<int> keptRows;
     for (const Pin &pin : pins) {
-        if (pin.vectorRow >= 0 && (pin.isLibrary() || pin.verdict > 0))
-            keptRows.append(pin.vectorRow);
+        if (same && pin.clipRow >= 0 && (pin.isLibrary() || pin.verdict > 0))
+            keptRows.append(pin.clipRow);
     }
     const bool haveInterests = input.interests && input.interests->rows() > 0 && input.interests->dim == dim;
     const bool haveTaste = input.taste && input.taste->isValid() && int(input.taste->weights.size()) == dim;
@@ -108,10 +109,13 @@ QVector<FeedItem> feed(const FeedInput &input)
         const float *x = vectors.row(pin.vectorRow);
 
         bool duplicate = false;
-        for (const int kept : std::as_const(keptRows)) {
-            if (dot(x, vectors.row(kept), dim) >= input.duplicateThreshold) {
-                duplicate = true;
-                break;
+        if (same && pin.clipRow >= 0) {
+            const float *seen = same->row(pin.clipRow);
+            for (const int kept : std::as_const(keptRows)) {
+                if (dot(seen, same->row(kept), same->dim) >= input.duplicateThreshold) {
+                    duplicate = true;
+                    break;
+                }
             }
         }
         if (duplicate)
@@ -131,8 +135,7 @@ QVector<FeedItem> feed(const FeedInput &input)
             }
             closeness = best;
         }
-        // CLIP similarities between pictures of one kind sit around 0.5 to
-        // 0.9; the taste score spans 0 to 1. Both count.
+        // Closeness to an interest and the taste score (0 to 1) both count.
         const float tasteScore = haveTaste ? input.taste->score(x) : 0.5f;
         item.score = 0.6f * tasteScore + 0.4f * closeness;
         candidates.append(item);

@@ -22,6 +22,7 @@
 
 #include <functional>
 
+class QAction;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -112,6 +113,7 @@ public slots:
     void editLibrary();
     void editSites();
     void editBlacklist();
+    void editClip();
     void chooseSaveFolder();
     void showAbout();
 
@@ -159,6 +161,7 @@ private:
     QString m_emptyText;
     Ranker::Blacklist m_blacklist;
     QLineEdit *m_searchBox;
+    QAction *m_searchAction = nullptr;
     // Descriptions read this session, by their text.
     QHash<QString, std::vector<float>> m_descriptions;
     QProcess *m_python = nullptr;

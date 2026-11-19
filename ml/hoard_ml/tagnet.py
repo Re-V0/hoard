@@ -273,3 +273,39 @@ def guess_quality(vectors: np.ndarray, tags: list[list[str]], net: TagNet | None
         guessed += len(guess)
         real += len(truth)
     return (right / guessed if guessed else 0.0), (right / real if real else 0.0)
+
+
+# --- pictures in tag space ---------------------------------------------------
+
+def tag_space(documents: dict[int, list[str]], most: int = 2048, min_count: int = 2) -> tuple[list[str], dict[int, np.ndarray]]:
+    """Each picture as the set of its tags, the rarer weighing more (idf),
+    as a unit vector over the most used tags. This keeps what a picture's
+    tags say in full: squeezed into a few dimensions (the network's vectors)
+    it predicted taste worse on held-out pictures (AUC 0.75-0.83 against
+    0.85). Pictures without such tags get no vector."""
+    counts = Counter(t for tags in documents.values() for t in set(tags) if usable(t))
+    vocabulary = [t for t, n in counts.most_common(most) if n >= min_count]
+    where = {t: i for i, t in enumerate(vocabulary)}
+    pictures = len(documents)
+    idf = np.array([math.log((1 + pictures) / (1 + counts[t])) + 1.0 for t in vocabulary], dtype=np.float32)
+    vectors = {}
+    for image_id, tags in documents.items():
+        rows = sorted({where[t] for t in tags if t in where})
+        if not rows:
+            continue
+        v = np.zeros(len(vocabulary), dtype=np.float32)
+        v[rows] = idf[rows]
+        vectors[image_id] = v / np.linalg.norm(v)
+    return vocabulary, vectors
+
+
+def write_tag_space(db, model: str) -> int:
+    """The pictures' tag-space vectors, made anew (the vocabulary changes)."""
+    documents = {i: (tags or guessed).split() for i, tags, guessed in
+                 db.execute("SELECT id, tags, guessed_tags FROM images")}
+    _, vectors = tag_space(documents)
+    db.execute("DELETE FROM embeddings WHERE model = ?", (model,))
+    db.executemany("INSERT INTO embeddings (image_id, model, vector) VALUES (?, ?, ?)",
+                   [(i, model, pindb.to_blob(v)) for i, v in vectors.items()])
+    db.commit()
+    return len(vectors)

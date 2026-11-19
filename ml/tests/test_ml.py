@@ -1024,20 +1024,37 @@ class Training(TempEnv):
         self.assertEqual(labels["unseen"], (0.0, cli.UNLABELLED_NEGATIVE_WEIGHT))
 
     def test_train_writes_the_model(self):
-        x, y = two_tastes(n=40, dim=8)
-        for i, (vector, label) in enumerate(zip(x, y)):
-            image_id = pindb.add_image(self.db, kind="library" if label else "candidate", source="S", post_id=str(i))
-            self.db.execute("INSERT INTO embeddings VALUES (?, ?, ?)",
-                            (image_id, clip_vision.MODEL_NAME, pindb.to_blob(vector)))
+        """Taste from tags alone: no CLIP vectors at all."""
+        rng = np.random.default_rng(4)
+        kept_tags = ["hat", "tricorne", "bloodborne", "coat", "gloves", "ascot"]
+        other_tags = ["cat", "tail", "nekomimi", "beach", "swimsuit", "smile"]
+        for i in range(60):
+            mine = i < 30
+            pool = kept_tags if mine else other_tags
+            tags = " ".join(rng.choice(pool, size=4, replace=False))
+            pindb.add_image(self.db, kind="library" if mine else "candidate", source="S", post_id=str(i),
+                            local_path=f"/p{i}.png" if mine else None, tags=tags)
+        pindb.add_image(self.db, kind="library", source="folder", local_path="/untagged.png")
         self.db.commit()
         with mock.patch("builtins.print"):
             cli.cmd_train(None, self.db)
-        weights, bias, positives, auc = self.db.execute("SELECT weights, bias, positives, auc FROM taste").fetchone()
-        self.assertEqual(len(pindb.from_blob(weights)), 8)
-        self.assertEqual(positives, 40)
-        self.assertGreater(auc, 0.9, "two clear tastes are told apart on unseen pictures too")
-        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM clusters").fetchone()[0], 2)
+        weights, positives, auc = self.db.execute(
+            "SELECT weights, positives, auc FROM taste WHERE model = ?", (pindb.TAG_MODEL,)).fetchone()
+        self.assertEqual(positives, 30, "a picture without tags has no vector to learn from")
+        self.assertEqual(len(pindb.from_blob(weights)), len(set(kept_tags + other_tags)))
+        self.assertGreater(auc, 0.9, "two tastes in tags are told apart on unseen pictures")
+        self.assertGreater(self.db.execute("SELECT COUNT(*) FROM clusters WHERE model = ?",
+                                           (pindb.TAG_MODEL,)).fetchone()[0], 0)
+        self.assertFalse(pindb.has_vectors(self.db, pindb.CLIP_MODEL), "and CLIP was not needed")
 
+    def test_tag_space_weighs_rare_tags_more(self):
+        vocabulary, vectors = tagnet.tag_space({1: ["common", "rare"], 2: ["common", "x"], 3: ["common", "x"],
+                                                4: ["common", "rare", "highres"], 5: []})
+        self.assertNotIn("highres", vocabulary)
+        self.assertEqual(set(vectors), {1, 2, 3, 4}, "a picture without tags gets no vector")
+        v = vectors[1]
+        self.assertAlmostEqual(float(np.linalg.norm(v)), 1.0, places=5)
+        self.assertGreater(v[vocabulary.index("rare")], v[vocabulary.index("common")])
 
 if __name__ == "__main__":
     unittest.main()
