@@ -150,12 +150,48 @@
             <translation>Findet die Bilder, die zu einer Beschreibung passen, in deiner Bibliothek und den Vorschlägen. CLIP versteht Englisch am besten: „a girl reading in the rain“. (Strg+F)</translation>
         </message>
         <message>
-            <source>‹ Previous</source>
-            <translation>‹ Zurück</translation>
+            <source>◀ Previous</source>
+            <translation>◀ Zurück</translation>
         </message>
         <message>
-            <source>Next ›</source>
-            <translation>Weiter ›</translation>
+            <source>Next ▶</source>
+            <translation>Weiter ▶</translation>
+        </message>
+        <message>
+            <source>Page:</source>
+            <translation>Seite:</translation>
+        </message>
+        <message>
+            <source>of %1</source>
+            <translation>von %1</translation>
+        </message>
+        <message>
+            <source>Load more</source>
+            <translation>Mehr laden</translation>
+        </message>
+        <message>
+            <source>The next page under the ones on the board</source>
+            <translation>Die nächste Seite unter denen auf der Tafel</translation>
+        </message>
+        <message>
+            <source>Autoscroll</source>
+            <translation>Autoscroll</translation>
+        </message>
+        <message>
+            <source>Scrolls the board by itself and loads the next page at its end</source>
+            <translation>Scrollt die Tafel von selbst und lädt an ihrem Ende die nächste Seite</translation>
+        </message>
+        <message>
+            <source>Speed:</source>
+            <translation>Geschwindigkeit:</translation>
+        </message>
+        <message>
+            <source>Pages are inactive while endless scrolling or autoscroll is on.</source>
+            <translation>Die Seitensteuerung ist deaktiviert, solange endloses Scrollen oder Autoscroll aktiv ist.</translation>
+        </message>
+        <message>
+            <source>The end of the board - autoscroll stopped.</source>
+            <translation>Ende der Tafel - Autoscroll gestoppt.</translation>
         </message>
         <message>
             <source>Find more</source>

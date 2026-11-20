@@ -150,12 +150,48 @@
             <translation>Находит изображения, подходящие под описание, в вашей библиотеке и предложениях. CLIP лучше всего понимает английский: «a girl reading in the rain». (Ctrl+F)</translation>
         </message>
         <message>
-            <source>‹ Previous</source>
-            <translation>‹ Предыдущая</translation>
+            <source>◀ Previous</source>
+            <translation>◀ Пред.</translation>
         </message>
         <message>
-            <source>Next ›</source>
-            <translation>Следующая ›</translation>
+            <source>Next ▶</source>
+            <translation>След. ▶</translation>
+        </message>
+        <message>
+            <source>Page:</source>
+            <translation>Страница:</translation>
+        </message>
+        <message>
+            <source>of %1</source>
+            <translation>из %1</translation>
+        </message>
+        <message>
+            <source>Load more</source>
+            <translation>Загрузить ещё</translation>
+        </message>
+        <message>
+            <source>The next page under the ones on the board</source>
+            <translation>Следующая страница под теми, что уже на доске</translation>
+        </message>
+        <message>
+            <source>Autoscroll</source>
+            <translation>Автопрокрутка</translation>
+        </message>
+        <message>
+            <source>Scrolls the board by itself and loads the next page at its end</source>
+            <translation>Прокручивает доску сама и в её конце загружает следующую страницу</translation>
+        </message>
+        <message>
+            <source>Speed:</source>
+            <translation>Скорость:</translation>
+        </message>
+        <message>
+            <source>Pages are inactive while endless scrolling or autoscroll is on.</source>
+            <translation>Постраничная навигация отключена, пока включена бесконечная прокрутка или автопрокрутка.</translation>
+        </message>
+        <message>
+            <source>The end of the board - autoscroll stopped.</source>
+            <translation>Конец доски - автопрокрутка остановлена.</translation>
         </message>
         <message>
             <source>Find more</source>

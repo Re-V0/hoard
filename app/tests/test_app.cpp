@@ -32,6 +32,9 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QCheckBox>
+#include <QSpinBox>
+#include <QSlider>
 #include <QSettings>
 #include <QMenu>
 #include <QToolButton>
@@ -1143,7 +1146,7 @@ void testNoise()
 
 void testPagesAndEndless()
 {
-    begin("Choosing a page, the endless board, and going back after a reload");
+    begin("Pages as in B.LAIR_QT, the endless board, autoscroll, and going back after a reload");
     QFile::remove(Library::settingsPath());
     QTemporaryDir dir;
     const QString path = boardDatabase(dir, 600);
@@ -1154,13 +1157,37 @@ void testPagesAndEndless()
     QCoreApplication::processEvents();
     window.showFeed();
     check("600 suggestions, 12 pages", window.pageCount() == 12, QString::number(window.pageCount()));
-    auto pageButton = [&window](int n) { return window.findChild<QPushButton *>(QStringLiteral("page%1").arg(n)); };
-    check("the page numbers show the first, the near and the last", pageButton(1) && pageButton(3) && pageButton(12)
-              && !pageButton(6));
-    pageButton(12)->click();
-    check("a page is chosen by its number", window.page() == 11 && window.board()->items().size() == 50);
-    check("and the numbers follow it", pageButton(10) && pageButton(11) && pageButton(1) && !pageButton(5));
-    pageButton(1)->click();
+    auto *spin = window.findChild<QSpinBox *>(QStringLiteral("pageSpin"));
+    auto *previous = window.findChild<QPushButton *>(QStringLiteral("previousPage"));
+    auto *next = window.findChild<QPushButton *>(QStringLiteral("nextPage"));
+    auto *loadMoreButton = window.findChild<QPushButton *>(QStringLiteral("loadMore"));
+    auto *endless = window.findChild<QCheckBox *>(QStringLiteral("endlessCheck"));
+    auto *autoscroll = window.findChild<QCheckBox *>(QStringLiteral("autoscrollCheck"));
+    if (!spin || !previous || !next || !loadMoreButton || !endless || !autoscroll) {
+        check("the paging controls are there", false);
+        return;
+    }
+    check("the page box spans the pages", spin->minimum() == 1 && spin->maximum() == 12 && spin->value() == 1);
+    check("on the first page only Previous is off", !previous->isEnabled() && next->isEnabled() && spin->isEnabled());
+    spin->setValue(12);
+    check("a page is chosen by its number", window.page() == 11 && window.board()->items().size() == 50
+              && window.board()->items() == window.allItems().mid(550, 50));
+    check("on the last page Next and Load more are off", !next->isEnabled() && !loadMoreButton->isEnabled());
+    spin->setValue(1);
+
+    // "Load more" puts the next page under the one on the board.
+    next->click();
+    loadMoreButton->click();
+    check("Load more appends the next page", window.board()->items() == window.allItems().mid(50, 100)
+              && window.page() == 2 && spin->value() == 3);
+    previous->click();
+    check("Previous goes to the page before the first one shown", window.page() == 0
+              && window.board()->items() == window.allItems().mid(0, 50));
+    next->click();
+    loadMoreButton->click();
+    window.reload();
+    check("a reload keeps the pages loaded", window.board()->items() == window.allItems().mid(50, 100));
+    spin->setValue(1);
 
     // Back survives a reload (what saving or copying does).
     const int clicked = window.board()->items().value(0, -1);
@@ -1176,12 +1203,32 @@ void testPagesAndEndless()
     check("and so it does after Python has run", window.mode() == MainWindow::Mode::Similar
               && window.store().pins().at(window.allItems().first()).id == clickedId);
 
-    // The endless board.
-    Library::setEndlessBoard(true);
+    // Autoscroll: down the board, the next page at its end, page buttons off.
+    // Started near the end and at full speed, so the test does not wait for
+    // the whole board to pass.
     window.showFeed();
+    window.findChild<QSlider *>(QStringLiteral("autoscrollSpeed"))->setValue(30);
+    QCoreApplication::processEvents();
+    QScrollBar *bar = window.board()->verticalScrollBar();
+    bar->setValue(std::max(0, bar->maximum() - 300));
+    autoscroll->setChecked(true);
+    check("autoscroll turns the page buttons off", !spin->isEnabled() && !previous->isEnabled() && !next->isEnabled()
+              && !spin->toolTip().isEmpty());
+    QElapsedTimer waited;
+    waited.start();
+    while (window.board()->items().size() <= 50 && waited.elapsed() < 20000)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    check("autoscroll loads the next page at the end", window.board()->items().size() > 50,
+          QString::number(window.board()->items().size()));
+    autoscroll->setChecked(false);
+    check("and the page buttons come back", spin->isEnabled() && next->isEnabled());
+
+    // The endless board, switched on under the board.
+    endless->setChecked(true);
+    check("the checkbox switches the endless board on", Library::endlessBoard());
     MasonryView *board = window.board();
-    check("the endless board starts with one part", board->items().size() == 50
-              && !window.findChild<QWidget *>(QStringLiteral("pageNumbers"))->isVisibleTo(&window));
+    check("the endless board starts with one part", board->items().size() == 50);
+    check("and turns the page buttons off", !spin->isEnabled() && !previous->isEnabled() && !next->isEnabled());
     window.loadMore();
     check("and grows by another", board->items().size() == 100 && board->items() == window.allItems().mid(0, 100));
     board->verticalScrollBar()->setValue(board->verticalScrollBar()->maximum() / 2);
@@ -1202,7 +1249,16 @@ void testPagesAndEndless()
             more = button;
     }
     check("at its very end it offers more from the sites", more && more->isVisibleTo(&window));
-    Library::setEndlessBoard(false);
+
+    // Autoscroll at the very end stops by itself.
+    board->verticalScrollBar()->setValue(std::max(0, board->verticalScrollBar()->maximum() - 300));
+    autoscroll->setChecked(true);
+    waited.restart();
+    while (autoscroll->isChecked() && waited.elapsed() < 20000)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+    check("autoscroll stops at the end of the board", !autoscroll->isChecked());
+    endless->setChecked(false);
+    check("the checkbox switches it off again", !Library::endlessBoard() && board->items().size() == 50 && spin->isEnabled());
     QFile::remove(Library::settingsPath());
 }
 
