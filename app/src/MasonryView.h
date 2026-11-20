@@ -57,6 +57,9 @@ public:
 
     // pins must outlive the view's use of them; items index into it.
     void setItems(const QVector<Pin> *pins, const QVector<int> &items, const QString &emptyText = {});
+    // More cards after the last, the board staying where it is: the cards
+    // already there keep their places (the layout fills columns in order).
+    void appendItems(const QVector<int> &items);
     const QVector<int> &items() const { return m_items; }
     // Repaints a card whose verdict changed.
     void refreshPin(int pinIndex);
@@ -76,6 +79,9 @@ signals:
     void pinActivated(int pinIndex);
     void pinAction(int pinIndex, MasonryView::CardAction action);
     void pinMenuRequested(int pinIndex, const QPoint &globalPos);
+    // The board is scrolled to within a screen of its end (or is shorter
+    // than the screen): room for more, when the board is endless.
+    void nearEnd();
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -91,6 +97,7 @@ protected:
 private:
     void relayout();
     void updateScrollBar();
+    void checkNearEnd();
     void requestPicture(int pinIndex, const QSize &size);
     QRect cardRect(int item) const;
     // The button under a point of a card, or -1 (an index into actionsFor).

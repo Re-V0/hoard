@@ -124,9 +124,11 @@ QVector<FeedItem> feed(const FeedInput &input)
     QVector<FeedItem> candidates;
     for (int i = 0; i < pins.size(); ++i) {
         const Pin &pin = pins.at(i);
-        if (pin.isLibrary() || pin.verdict != 0 || pin.vectorRow < 0 || isBlacklisted(pin, input.blacklist))
+        if (pin.isLibrary() || pin.verdict != 0 || isBlacklisted(pin, input.blacklist))
             continue;
-        const float *x = vectors.row(pin.vectorRow);
+        // A post without tags (some sites, some plugins) has no vector in tag
+        // space: it still comes, with a neutral score and no interest.
+        const float *x = pin.vectorRow >= 0 ? vectors.row(pin.vectorRow) : nullptr;
 
         bool duplicate = false;
         if (same && pin.clipRow >= 0) {
@@ -144,7 +146,7 @@ QVector<FeedItem> feed(const FeedInput &input)
         FeedItem item;
         item.pin = i;
         float closeness = 0.0f;
-        if (haveInterests) {
+        if (haveInterests && x) {
             float best = -2.0f;
             for (int c = 0; c < input.interests->rows(); ++c) {
                 const float s = dot(x, input.interests->row(c), dim);
@@ -156,7 +158,7 @@ QVector<FeedItem> feed(const FeedInput &input)
             closeness = best;
         }
         // Closeness to an interest and the taste score (0 to 1) both count.
-        const float tasteScore = haveTaste ? input.taste->score(x) : 0.5f;
+        const float tasteScore = haveTaste && x ? input.taste->score(x) : 0.5f;
         item.score = 0.6f * tasteScore + 0.4f * closeness;
         candidates.append(item);
     }

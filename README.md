@@ -33,8 +33,12 @@ shows similar ones. The right-click menu also copies the post's link or the
 file's path, opens either, and can leave a picture's folder out of the
 library.
 
-The board shows 50 pictures a page (`Ctrl+PgUp` / `Ctrl+PgDn`); at the end
-of the suggestions **Find more** looks for new ones. Saving or copying
+The board shows 50 pictures a page: the page numbers under it choose one
+(the first, the last and two either side of the current are shown), and
+`Ctrl+PgUp` / `Ctrl+PgDn` turn them. Or, with ☰ → **Endless scrolling**, it
+is one long board that loads the next 50 as you near its end, the cards
+already there staying where they are. At the end of the suggestions **Find
+more** looks for new ones. Saving or copying
 leaves the board as it is - a saved picture stays in its place, marked
 "yours" - until **Refresh** (`F5`) or another view works it out again.
 

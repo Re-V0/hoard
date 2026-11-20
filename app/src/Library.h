@@ -119,6 +119,10 @@ void setClipStateForTests(const ClipState *state);
 bool clipEnabled();
 void setClipEnabled(bool on);
 
+// The board as one long list that grows while scrolling, instead of pages.
+bool endlessBoard();
+void setEndlessBoard(bool on);
+
 // The look: "" the system's, "blairqt" whatever B.LAIR_QT uses, or the name
 // of one of B.LAIR_QT's themes.
 QString theme();

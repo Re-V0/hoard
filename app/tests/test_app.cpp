@@ -237,6 +237,17 @@ void testRanking()
     for (const auto &item : Ranker::feed(inputFor(copies)))
         copyOffered = copyOffered || item.pin == copy;
     check("a copy of a kept picture is left out", !copyOffered);
+    {
+        World untagged = makeWorld();
+        Pin bare;
+        bare.id = 999;
+        bare.kind = QStringLiteral("candidate");
+        untagged.pins.append(bare); // no tags, so no vector
+        bool bareOffered = false;
+        for (const auto &item : Ranker::feed(inputFor(untagged)))
+            bareOffered = bareOffered || item.pin == int(untagged.pins.size() - 1);
+        check("a suggestion without tags still comes, with a neutral score", bareOffered);
+    }
     Ranker::FeedInput tagsOnly = inputFor(copies);
     tagsOnly.duplicates = nullptr;
     bool sameTagsOffered = false;
@@ -1120,12 +1131,120 @@ void testNoise()
     const QVector<int> first = window.allItems();
     window.reload();
     check("saving or liking (a reload) keeps the feed's order", window.allItems() == first);
+    window.refresh(false);
+    check("working the view out after Python keeps the draw (no reshuffle by itself)", window.allItems() == first);
     bool changed = false;
     for (int i = 0; i < 5 && !changed; ++i) {
-        window.refresh();
+        window.refresh(true);
         changed = window.allItems() != first;
     }
     check("Refresh gives a new order", changed);
+}
+
+void testPagesAndEndless()
+{
+    begin("Choosing a page, the endless board, and going back after a reload");
+    QFile::remove(Library::settingsPath());
+    QTemporaryDir dir;
+    const QString path = boardDatabase(dir, 600);
+    MainWindow window(path);
+    window.pythonHook = [](const QList<QStringList> &) {};
+    window.resize(1000, 800);
+    window.show();
+    QCoreApplication::processEvents();
+    window.showFeed();
+    check("600 suggestions, 12 pages", window.pageCount() == 12, QString::number(window.pageCount()));
+    auto pageButton = [&window](int n) { return window.findChild<QPushButton *>(QStringLiteral("page%1").arg(n)); };
+    check("the page numbers show the first, the near and the last", pageButton(1) && pageButton(3) && pageButton(12)
+              && !pageButton(6));
+    pageButton(12)->click();
+    check("a page is chosen by its number", window.page() == 11 && window.board()->items().size() == 50);
+    check("and the numbers follow it", pageButton(10) && pageButton(11) && pageButton(1) && !pageButton(5));
+    pageButton(1)->click();
+
+    // Back survives a reload (what saving or copying does).
+    const int clicked = window.board()->items().value(0, -1);
+    const qint64 clickedId = window.store().pins().at(clicked).id;
+    window.showSimilar(clicked);
+    window.showLibrary();
+    window.reload();
+    window.goBack();
+    check("after a reload, Back still returns to \"more like this\" of the same picture",
+          window.mode() == MainWindow::Mode::Similar && !window.allItems().isEmpty()
+              && window.store().pins().at(window.allItems().first()).id == clickedId);
+    window.refresh(false);
+    check("and so it does after Python has run", window.mode() == MainWindow::Mode::Similar
+              && window.store().pins().at(window.allItems().first()).id == clickedId);
+
+    // The endless board.
+    Library::setEndlessBoard(true);
+    window.showFeed();
+    MasonryView *board = window.board();
+    check("the endless board starts with one part", board->items().size() == 50
+              && !window.findChild<QWidget *>(QStringLiteral("pageNumbers"))->isVisibleTo(&window));
+    window.loadMore();
+    check("and grows by another", board->items().size() == 100 && board->items() == window.allItems().mid(0, 100));
+    board->verticalScrollBar()->setValue(board->verticalScrollBar()->maximum() / 2);
+    const int scroll = board->verticalScrollBar()->value();
+    window.loadMore();
+    check("without moving what is on the screen", board->verticalScrollBar()->value() == scroll && scroll > 0);
+    board->verticalScrollBar()->setValue(board->verticalScrollBar()->maximum());
+    QCoreApplication::processEvents();
+    check("scrolling to the end loads more by itself", board->items().size() > 150, QString::number(board->items().size()));
+    const int before = int(board->items().size());
+    window.act(board->items().first(), MasonryView::CardAction::Hide);
+    check("hiding a card takes it off the endless board", int(board->items().size()) == before - 1);
+    while (board->items().size() < window.allItems().size())
+        window.loadMore();
+    QPushButton *more = nullptr;
+    for (QPushButton *button : window.findChildren<QPushButton *>()) {
+        if (button->text() == QLatin1String("Find more"))
+            more = button;
+    }
+    check("at its very end it offers more from the sites", more && more->isVisibleTo(&window));
+    Library::setEndlessBoard(false);
+    QFile::remove(Library::settingsPath());
+}
+
+
+void testQueue()
+{
+    begin("The Python queue: an optional step that fails does not stop the rest");
+    QTemporaryDir fake;
+    QDir().mkpath(fake.filePath(QStringLiteral("hoard_ml")));
+    const QString ran = fake.filePath(QStringLiteral("ran.txt"));
+    {
+        QFile init(fake.filePath(QStringLiteral("hoard_ml/__init__.py")));
+        check("fake package written", init.open(QIODevice::WriteOnly));
+        QFile main(fake.filePath(QStringLiteral("hoard_ml/__main__.py")));
+        check("fake command written", main.open(QIODevice::WriteOnly));
+        main.write(QStringLiteral("import sys\nopen(%1, 'a').write(sys.argv[1] + '\\n')\n"
+                                  "sys.exit(1 if sys.argv[1] in ('embed', 'fetch') else 0)\n")
+                       .arg(QStringLiteral("'") + ran + QStringLiteral("'")).toUtf8());
+    }
+    qputenv("HOARD_ML_DIR", fake.path().toUtf8());
+    QTemporaryDir dir;
+    MainWindow window(dir.filePath(QStringLiteral("hoard.sqlite3")));
+    window.askForFolder = []() { return QString(); };
+    auto lines = [&ran]() {
+        QFile file(ran);
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts)
+                                              : QStringList();
+    };
+    window.runPython({{QStringLiteral("embed")}, {QStringLiteral("train")}}, false);
+    waitFor(10000, [&lines]() { return lines().size() >= 2; });
+    check("without PyTorch, \"embed\" fails and \"train\" still runs",
+          lines() == QStringList({QStringLiteral("embed"), QStringLiteral("train")}), lines().join(QLatin1Char(' ')));
+    QFile::remove(ran);
+    window.runPython({{QStringLiteral("fetch")}, {QStringLiteral("train")}}, false);
+    waitFor(5000, [&lines]() { return !lines().isEmpty(); });
+    QElapsedTimer settle;
+    settle.start();
+    while (settle.elapsed() < 1500)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    check("a failed \"fetch\" does stop what was to follow it", lines() == QStringList{QStringLiteral("fetch")},
+          lines().join(QLatin1Char(' ')));
+    qunsetenv("HOARD_ML_DIR");
 }
 
 void testTranslations()
@@ -1221,6 +1340,8 @@ int main(int argc, char **argv)
     testBlacklistAndSearch();
     testTags();
     testNoise();
+    testPagesAndEndless();
+    testQueue();
     testTranslations();
     std::cout << (failures ? "\nFAILED checks: " : "\nall checks passed: ") << failures << "\n";
     return failures == 0 ? 0 : 1;
