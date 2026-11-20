@@ -398,6 +398,14 @@ HOARD берёт изображения из библиотеки B.LAIR_QT и �
             <translation>Дополнение CLIP…</translation>
         </message>
         <message>
+            <source>Endless scrolling</source>
+            <translation>Бесконечная прокрутка</translation>
+        </message>
+        <message>
+            <source>One long board that grows while scrolling, instead of pages</source>
+            <translation>Одна длинная доска, растущая при прокрутке, вместо страниц</translation>
+        </message>
+        <message>
             <source>CLIP add-on</source>
             <translation>Дополнение CLIP</translation>
         </message>

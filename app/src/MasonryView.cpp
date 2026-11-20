@@ -238,6 +238,23 @@ void MasonryView::setItems(const QVector<Pin> *pins, const QVector<int> &items, 
     relayout();
 }
 
+void MasonryView::appendItems(const QVector<int> &items)
+{
+    if (items.isEmpty())
+        return;
+    m_items += items;
+    relayout();
+}
+
+void MasonryView::checkNearEnd()
+{
+    if (!m_pins || m_items.isEmpty())
+        return;
+    const QScrollBar *bar = verticalScrollBar();
+    if (bar->maximum() - bar->value() <= viewport()->height())
+        emit nearEnd();
+}
+
 void MasonryView::refreshPin(int pinIndex)
 {
     const int item = int(m_items.indexOf(pinIndex));
@@ -281,6 +298,7 @@ void MasonryView::updateScrollBar()
 {
     verticalScrollBar()->setPageStep(viewport()->height());
     verticalScrollBar()->setRange(0, std::max(0, m_layout.height - viewport()->height()));
+    checkNearEnd();
 }
 
 void MasonryView::resizeEvent(QResizeEvent *event)
@@ -293,6 +311,7 @@ void MasonryView::resizeEvent(QResizeEvent *event)
 void MasonryView::scrollContentsBy(int, int)
 {
     viewport()->update();
+    checkNearEnd();
 }
 
 int MasonryView::pinAt(const QPoint &viewportPos) const

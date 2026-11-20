@@ -100,8 +100,12 @@ public slots:
     void goBack();
     void nextPage();
     void previousPage();
-    // Works out the view again: a new order of suggestions.
-    void refresh();
+    void showPage(int page);
+    // With the endless board: the next part of the view, under the rest.
+    void loadMore();
+    // Works out the view again; newDraw - Refresh - also draws the feed's
+    // exploration anew.
+    void refresh(bool newDraw = false);
     // Reads the database again and keeps the board as it is: the same
     // pictures in the same places, less those that are gone.
     void reload();
@@ -120,14 +124,20 @@ public slots:
 private:
     struct View {
         Mode mode = Mode::Feed;
-        int pin = -1; // for Similar
-        int page = 0;
+        int pin = -1; // for Similar: an index into the store...
+        qint64 pinId = 0; // ...and the picture's id, which outlives a reload
+        int page = 0; // pages: the page; endless: how many parts are loaded, less one
         QString query; // for Search: the description; for Tag: the tag
         quint32 seed = 0; // for Similar: its draw, kept for going back
     };
 
     void display(const View &view, bool remember);
-    void showPage(int page);
+    // After the store is read again: the views' pictures found by id. False
+    // when the picture is gone.
+    bool rebind(View &view) const;
+    void rebindHistory();
+    void updatePager();
+    void showStatus();
     void openMenu(int pinIndex, const QPoint &globalPos);
     void judge(int pinIndex, int verdict);
     void save(int pinIndex);
@@ -155,6 +165,10 @@ private:
     QPushButton *m_nextButton;
     QPushButton *m_moreButton;
     QLabel *m_pageLabel;
+    QWidget *m_pageNumbers;
+    QAction *m_endlessAction = nullptr;
+    // With the endless board: how many of m_allItems are on it.
+    int m_shown = 0;
     QPlainTextEdit *m_log;
     View m_view;
     QVector<View> m_history;

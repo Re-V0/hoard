@@ -393,6 +393,14 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
             <translation>CLIP-tilføjelse…</translation>
         </message>
         <message>
+            <source>Endless scrolling</source>
+            <translation>Endeløs rulning</translation>
+        </message>
+        <message>
+            <source>One long board that grows while scrolling, instead of pages</source>
+            <translation>Én lang tavle, der vokser, mens man ruller, i stedet for sider</translation>
+        </message>
+        <message>
             <source>CLIP add-on</source>
             <translation>CLIP-tilføjelse</translation>
         </message>

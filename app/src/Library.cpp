@@ -37,6 +37,7 @@ const QString kThemeKey = QStringLiteral("theme");
 const QString kLanguageKey = QStringLiteral("language");
 const QString kBlacklistKey = QStringLiteral("blacklist/tags");
 const QString kClipKey = QStringLiteral("clip/enabled");
+const QString kEndlessKey = QStringLiteral("board/endless");
 const ClipState *testClipState = nullptr;
 
 QSettings settings()
@@ -539,6 +540,16 @@ bool clipEnabled()
 void setClipEnabled(bool on)
 {
     store(kClipKey, on);
+}
+
+bool endlessBoard()
+{
+    return settings().value(kEndlessKey, false).toBool();
+}
+
+void setEndlessBoard(bool on)
+{
+    store(kEndlessKey, on);
 }
 
 // --- theme -------------------------------------------------------------------

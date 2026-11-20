@@ -1,6 +1,6 @@
 # Maintainer: re-v0
 pkgname=hoard
-pkgver=0.6.3
+pkgver=0.7.0
 pkgrel=1
 pkgdesc="A board of pictures that learns your taste from your B.LAIR_QT library"
 arch=('x86_64')

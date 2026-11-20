@@ -393,6 +393,14 @@ HOARD nimmt Bilder aus der Bibliothek von B.LAIR_QT und den Ordnern, die du unte
             <translation>CLIP-Erweiterung…</translation>
         </message>
         <message>
+            <source>Endless scrolling</source>
+            <translation>Endloses Scrollen</translation>
+        </message>
+        <message>
+            <source>One long board that grows while scrolling, instead of pages</source>
+            <translation>Eine lange Tafel, die beim Scrollen wächst, statt Seiten</translation>
+        </message>
+        <message>
             <source>CLIP add-on</source>
             <translation>CLIP-Erweiterung</translation>
         </message>

@@ -91,6 +91,7 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
       m_nextButton(new QPushButton(m_pager)),
       m_moreButton(new QPushButton(m_pager)),
       m_pageLabel(new QLabel(m_pager)),
+      m_pageNumbers(new QWidget(m_pager)),
       m_log(new QPlainTextEdit(this)),
       m_searchBox(new QLineEdit(this)),
       m_feedSeed(QRandomGenerator::global()->generate())
@@ -121,7 +122,7 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
                       "typical tags, makes the vectors and trains the model again"));
     toolbar->addAction(tr("Learn again"), this, [this]() { runPython({{QStringLiteral("train")}}); })
         ->setToolTip(tr("Trains the taste model on what you keep, like and turn down"));
-    QAction *refreshAction = toolbar->addAction(tr("Refresh"), this, &MainWindow::refresh);
+    QAction *refreshAction = toolbar->addAction(tr("Refresh"), this, [this]() { refresh(true); });
     refreshAction->setShortcut(QKeySequence::Refresh);
     refreshAction->setToolTip(tr("A new order of suggestions (F5)"));
     toolbar->addSeparator();
@@ -165,8 +166,14 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
     m_nextButton->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageDown));
     pagerLayout->addStretch(1);
     pagerLayout->addWidget(m_previousButton);
+    pagerLayout->addWidget(m_pageNumbers);
     pagerLayout->addWidget(m_pageLabel);
     pagerLayout->addWidget(m_nextButton);
+    auto *numbersLayout = new QHBoxLayout(m_pageNumbers);
+    numbersLayout->setContentsMargins(0, 0, 0, 0);
+    numbersLayout->setSpacing(2);
+    m_pageNumbers->setObjectName(QStringLiteral("pageNumbers"));
+    m_pageLabel->hide();
     pagerLayout->addWidget(m_moreButton);
     pagerLayout->addStretch(1);
     connect(m_previousButton, &QPushButton::clicked, this, &MainWindow::previousPage);
@@ -243,6 +250,8 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
             == QMessageBox::Yes;
     };
 
+    // Queued: loading more makes the board longer, which checks again.
+    connect(m_board, &MasonryView::nearEnd, this, &MainWindow::loadMore, Qt::QueuedConnection);
     connect(m_board, &MasonryView::pinActivated, this, &MainWindow::showSimilar);
     connect(m_board, &MasonryView::pinAction, this, &MainWindow::act);
     connect(m_board, &MasonryView::pinMenuRequested, this, &MainWindow::openMenu);
@@ -279,6 +288,13 @@ void MainWindow::buildMenu(QToolButton *button)
     });
     saveToBlairqt->setCheckable(true);
     menu->addSeparator();
+    m_endlessAction = menu->addAction(tr("Endless scrolling"), this, [this](bool on) {
+        Library::setEndlessBoard(on);
+        showPage(0);
+    });
+    m_endlessAction->setCheckable(true);
+    m_endlessAction->setChecked(Library::endlessBoard());
+    m_endlessAction->setToolTip(tr("One long board that grows while scrolling, instead of pages"));
 
     QMenu *themes = menu->addMenu(tr("Theme"));
     themes->setObjectName(QStringLiteral("themeMenu"));
@@ -539,6 +555,8 @@ void MainWindow::display(const View &view, bool remember)
     if (remember && (m_view.mode != view.mode || m_view.pin != view.pin || m_view.query != view.query))
         m_history.append(m_view);
     m_view = view;
+    if (m_view.mode == Mode::Similar)
+        m_view.pinId = m_store.pins().at(m_view.pin).id;
     m_backButton->setEnabled(!m_history.isEmpty());
 
     const QVector<Pin> &pins = m_store.pins();
@@ -639,18 +657,75 @@ void MainWindow::display(const View &view, bool remember)
 
 void MainWindow::showPage(int page)
 {
-    m_view.page = std::clamp(page, 0, pageCount() - 1);
-    const int first = m_view.page * kPageSize;
-    m_board->setItems(&m_store.pins(), m_allItems.mid(first, kPageSize), m_emptyText);
+    if (Library::endlessBoard()) {
+        // "page" counts the parts loaded beyond the first.
+        m_view.page = std::max(0, page);
+        m_shown = std::min(int(m_allItems.size()), kPageSize * (m_view.page + 1));
+        m_board->setItems(&m_store.pins(), m_allItems.mid(0, m_shown), m_emptyText);
+    } else {
+        m_view.page = std::clamp(page, 0, pageCount() - 1);
+        m_shown = 0;
+        m_board->setItems(&m_store.pins(), m_allItems.mid(m_view.page * kPageSize, kPageSize), m_emptyText);
+    }
+    updatePager();
+    showStatus();
+}
 
+void MainWindow::loadMore()
+{
+    if (!Library::endlessBoard() || m_shown >= m_allItems.size())
+        return;
+    const int more = std::min(kPageSize, int(m_allItems.size()) - m_shown);
+    m_board->appendItems(m_allItems.mid(m_shown, more));
+    m_shown += more;
+    ++m_view.page;
+    updatePager();
+}
+
+void MainWindow::updatePager()
+{
+    const bool endless = Library::endlessBoard();
     const int count = pageCount();
-    const bool last = m_view.page == count - 1;
+    const bool atEnd = endless ? m_shown >= m_allItems.size() : m_view.page == count - 1;
+    const bool paged = !endless && count > 1;
+    m_previousButton->setVisible(paged);
+    m_nextButton->setVisible(paged);
+    m_pageNumbers->setVisible(paged);
     m_previousButton->setEnabled(m_view.page > 0);
-    m_nextButton->setEnabled(!last);
-    m_pageLabel->setText(tr("Page %1 of %2").arg(m_view.page + 1).arg(count));
-    m_previousButton->setVisible(count > 1);
-    m_nextButton->setVisible(count > 1);
-    m_pageLabel->setVisible(count > 1);
+    m_nextButton->setEnabled(!atEnd);
+
+    // 1 … 4 5 [6] 7 8 … 15: the first, the last, two either side.
+    QLayout *numbers = m_pageNumbers->layout();
+    while (QLayoutItem *item = numbers->takeAt(0)) {
+        // Later, not now: this may run inside the click of one of them.
+        if (QWidget *widget = item->widget()) {
+            widget->hide();
+            widget->setObjectName(QString());
+            widget->deleteLater();
+        }
+        delete item;
+    }
+    if (paged) {
+        int previous = -1;
+        for (int i = 0; i < count; ++i) {
+            if (i != 0 && i != count - 1 && std::abs(i - m_view.page) > 2)
+                continue;
+            if (previous >= 0 && i - previous > 1)
+                numbers->addWidget(new QLabel(QStringLiteral("…"), m_pageNumbers));
+            auto *button = new QPushButton(QString::number(i + 1), m_pageNumbers);
+            button->setObjectName(QStringLiteral("page%1").arg(i + 1));
+            button->setFlat(i != m_view.page);
+            button->setCheckable(true);
+            button->setChecked(i == m_view.page);
+            button->setMinimumWidth(button->fontMetrics().horizontalAdvance(QStringLiteral("000")) + 12);
+            button->setMaximumWidth(button->minimumWidth() + 16);
+            button->setToolTip(tr("Page %1 of %2").arg(i + 1).arg(count));
+            connect(button, &QPushButton::clicked, this, [this, i]() { showPage(i); });
+            numbers->addWidget(button);
+            previous = i;
+        }
+    }
+
     // At the end of the suggestions, or of what fits a description: more,
     // from the sites.
     m_moreButton->setText(m_view.mode == Mode::Feed ? tr("Find more") : tr("Look on the sites"));
@@ -659,9 +734,12 @@ void MainWindow::showPage(int page)
         : m_view.mode == Mode::Tag ? tr("Searches the chosen sites for this tag")
                                    : tr("The end of the suggestions: look for new ones on the chosen sites"));
     m_moreButton->setVisible((m_view.mode == Mode::Feed || m_view.mode == Mode::Search || m_view.mode == Mode::Tag)
-                             && last);
-    m_pager->setVisible(count > 1 || m_moreButton->isVisibleTo(m_pager));
+                             && atEnd);
+    m_pager->setVisible(paged || m_moreButton->isVisibleTo(m_pager));
+}
 
+void MainWindow::showStatus()
+{
     const int total = int(m_allItems.size());
     switch (m_view.mode) {
     case Mode::Feed:
@@ -696,19 +774,21 @@ void MainWindow::showPage(int page)
 
 void MainWindow::nextPage()
 {
-    if (m_view.page + 1 < pageCount())
+    if (Library::endlessBoard())
+        loadMore();
+    else if (m_view.page + 1 < pageCount())
         showPage(m_view.page + 1);
 }
 
 void MainWindow::previousPage()
 {
-    if (m_view.page > 0)
+    if (!Library::endlessBoard() && m_view.page > 0)
         showPage(m_view.page - 1);
 }
 
-void MainWindow::showFeed() { display({Mode::Feed, -1, 0, {}}, true); }
-void MainWindow::showLibrary() { display({Mode::Library, -1, 0, {}}, true); }
-void MainWindow::showLiked() { display({Mode::Liked, -1, 0, {}}, true); }
+void MainWindow::showFeed() { display({Mode::Feed, -1, 0, 0, {}, 0}, true); }
+void MainWindow::showLibrary() { display({Mode::Library, -1, 0, 0, {}, 0}, true); }
+void MainWindow::showLiked() { display({Mode::Liked, -1, 0, 0, {}, 0}, true); }
 
 void MainWindow::showSimilar(int pinIndex)
 {
@@ -718,7 +798,7 @@ void MainWindow::showSimilar(int pinIndex)
         statusBar()->showMessage(tr("This picture has no vector yet - “Find new” makes it."));
         return;
     }
-    display({Mode::Similar, pinIndex, 0, {}, QRandomGenerator::global()->generate()}, true);
+    display({Mode::Similar, pinIndex, m_store.pins().at(pinIndex).id, 0, {}, QRandomGenerator::global()->generate()}, true);
 }
 
 void MainWindow::searchByDescription(const QString &input)
@@ -727,7 +807,7 @@ void MainWindow::searchByDescription(const QString &input)
     if (text.isEmpty())
         return;
     if (m_descriptions.contains(text)) {
-        display({Mode::Search, -1, 0, text}, true);
+        display({Mode::Search, -1, 0, 0, text, 0}, true);
         return;
     }
     if (!Library::clipEnabled() || !QFileInfo(Library::modelFile()).isFile()) {
@@ -832,7 +912,7 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 void MainWindow::showTag(const QString &tag)
 {
     if (!tag.isEmpty())
-        display({Mode::Tag, -1, 0, tag}, true);
+        display({Mode::Tag, -1, 0, 0, tag, 0}, true);
 }
 
 void MainWindow::showDescription(const QString &text, const std::vector<float> &vector)
@@ -842,7 +922,7 @@ void MainWindow::showDescription(const QString &text, const std::vector<float> &
         return;
     }
     m_descriptions.insert(text, vector);
-    display({Mode::Search, -1, 0, text}, true);
+    display({Mode::Search, -1, 0, 0, text, 0}, true);
 }
 
 void MainWindow::goBack()
@@ -853,22 +933,44 @@ void MainWindow::goBack()
     display(previous, false);
 }
 
-void MainWindow::refresh()
+bool MainWindow::rebind(View &view) const
 {
-    // A new draw for the feed: "Refresh" means a new order.
-    m_feedSeed = QRandomGenerator::global()->generate();
-    const qint64 similarId = m_view.mode == Mode::Similar ? m_store.pins().at(m_view.pin).id : 0;
-    // Pin indices change with the reload: the history would point elsewhere.
-    m_store.reload();
-    m_history.clear();
-    m_blacklist = Ranker::loadBlacklist(Library::ownBlacklist());
-    View view{m_view.mode, -1, 0, m_view.query, m_view.seed};
-    if (view.mode == Mode::Similar) {
-        view.pin = m_store.indexOfId(similarId);
-        if (view.pin < 0 || (m_store.pins().at(view.pin).vectorRow < 0 && m_store.pins().at(view.pin).clipRow < 0))
-            view = {Mode::Feed, -1, 0, {}};
+    if (view.mode != Mode::Similar)
+        return true;
+    view.pin = m_store.indexOfId(view.pinId);
+    if (view.pin < 0)
+        return false;
+    const Pin &pin = m_store.pins().at(view.pin);
+    return pin.vectorRow >= 0 || pin.clipRow >= 0;
+}
+
+void MainWindow::rebindHistory()
+{
+    QVector<View> kept;
+    for (View view : std::as_const(m_history)) {
+        if (rebind(view))
+            kept.append(view);
     }
+    m_history = kept;
+    m_backButton->setEnabled(!m_history.isEmpty());
+}
+
+void MainWindow::refresh(bool newDraw)
+{
+    // Refresh draws the feed anew; working the view out again after Python
+    // has run keeps the draw, so the board does not reshuffle by itself.
+    if (newDraw)
+        m_feedSeed = QRandomGenerator::global()->generate();
+    m_store.reload();
+    m_blacklist = Ranker::loadBlacklist(Library::ownBlacklist());
+    View view{m_view.mode, -1, m_view.pinId, 0, m_view.query, m_view.seed};
+    if (!rebind(view))
+        view = {Mode::Feed, -1, 0, 0, {}, 0};
+    // The endless board keeps as much loaded as it had.
+    if (Library::endlessBoard())
+        view.page = m_view.page;
     display(view, false);
+    rebindHistory();
 }
 
 void MainWindow::reload()
@@ -878,7 +980,6 @@ void MainWindow::reload()
     ids.reserve(m_allItems.size());
     for (const int index : std::as_const(m_allItems))
         ids.append(m_store.pins().at(index).id);
-    const qint64 similarId = m_view.mode == Mode::Similar ? m_store.pins().at(m_view.pin).id : 0;
     const int scroll = m_board->verticalScrollBar()->value();
     const int page = m_view.page;
 
@@ -892,15 +993,10 @@ void MainWindow::reload()
         if (index >= 0)
             m_allItems.append(index);
     }
-    // Views behind this one hold old indices.
-    m_history.clear();
-    m_backButton->setEnabled(false);
-    if (m_view.mode == Mode::Similar) {
-        m_view.pin = indexOf.value(similarId, -1);
-        if (m_view.pin < 0) {
-            display({Mode::Feed, -1, 0, {}}, false);
-            return;
-        }
+    rebindHistory();
+    if (!rebind(m_view)) {
+        display({Mode::Feed, -1, 0, 0, {}, 0}, false);
+        return;
     }
     showPage(page);
     m_board->verticalScrollBar()->setValue(scroll);
@@ -938,6 +1034,9 @@ void MainWindow::judge(int pinIndex, int verdict)
     const bool leaves = (verdict < 0 && !m_store.pins().at(pinIndex).isLibrary())
         || (verdict <= 0 && m_view.mode == Mode::Liked);
     if (leaves) {
+        const qsizetype at = m_allItems.indexOf(pinIndex);
+        if (at >= 0 && at < m_shown)
+            --m_shown;
         m_allItems.removeAll(pinIndex);
         m_board->removePin(pinIndex);
     } else {
@@ -971,18 +1070,15 @@ void MainWindow::undo()
     const int index = m_store.indexOfId(id);
     if (index < 0 || !m_store.setVerdict(index, m_undoVerdict))
         return;
-    // Back where it was: worked out again, on the same page.
-    const int page = m_view.page;
+    // Back where it was: worked out again, on the same page, history kept.
     const QVector<View> history = m_history;
-    const qint64 similarId = m_view.mode == Mode::Similar ? m_store.pins().at(m_view.pin).id : 0;
     m_store.reload();
-    View view{m_view.mode, m_view.mode == Mode::Similar ? m_store.indexOfId(similarId) : -1, page, m_view.query,
-              m_view.seed};
-    if (view.mode == Mode::Similar && view.pin < 0)
-        view = {Mode::Feed, -1, 0, {}};
+    View view = m_view;
+    if (!rebind(view))
+        view = {Mode::Feed, -1, 0, 0, {}, 0};
     display(view, false);
-    m_history = view.mode == m_view.mode ? history : QVector<View>();
-    m_backButton->setEnabled(!m_history.isEmpty());
+    m_history = history;
+    rebindHistory();
     statusBar()->showMessage(tr("It is back."));
 }
 
@@ -1146,7 +1242,7 @@ void MainWindow::runNext()
     if (m_queue.isEmpty()) {
         // What ran changed what the view would hold, or only details of it.
         if (m_refreshAfter)
-            refresh();
+            refresh(false);
         else
             reload();
         m_refreshAfter = false;
@@ -1188,8 +1284,13 @@ void MainWindow::runNext()
         if (!ok) {
             if (QDockWidget *dock = findChild<QDockWidget *>(QStringLiteral("mlLogDock")))
                 dock->show();
-            // A failed step stops the steps behind it; saves and copies do not.
-            if (!keepsTheView(job.arguments)) {
+            // A failed step stops the steps behind it; saves and copies do
+            // not, nor the optional ones: without PyTorch "embed" fails, and
+            // "train" still has the tags; without Danbooru "learn-tags"
+            // fails, and "fetch" still has the sites.
+            const QString step = job.arguments.value(0);
+            const bool optional = step == QLatin1String("embed") || step == QLatin1String("learn-tags");
+            if (!keepsTheView(job.arguments) && !optional) {
                 m_queue.erase(std::remove_if(m_queue.begin(), m_queue.end(),
                                              [](const Job &waiting) { return !keepsTheView(waiting.arguments); }),
                               m_queue.end());

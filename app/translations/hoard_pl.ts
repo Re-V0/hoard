@@ -314,6 +314,14 @@ Kliknij „Pobierz nowe”, żeby znaleźć obrazy podobne do twojej biblioteki.
             <translation>Dodatek CLIP…</translation>
         </message>
         <message>
+            <source>Endless scrolling</source>
+            <translation>Przewijanie bez końca</translation>
+        </message>
+        <message>
+            <source>One long board that grows while scrolling, instead of pages</source>
+            <translation>Jedna długa tablica, która rośnie przy przewijaniu, zamiast stron</translation>
+        </message>
+        <message>
             <source>Theme</source>
             <translation>Motyw</translation>
         </message>

@@ -34,6 +34,14 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.7.0" date="2026-11-20">
+      <description>
+        <p>Page numbers to choose a page, and an endless board as an option.
+        Fixes: Back works after saving or copying; the feed no longer
+        reshuffles by itself after the start-up sync; without PyTorch "Find
+        new" still trains; suggestions without tags reach the feed.</p>
+      </description>
+    </release>
     <release version="0.6.3" date="2026-11-19">
       <description>
         <p>A slightly larger cat in the icon.</p>
