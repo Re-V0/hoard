@@ -14,6 +14,7 @@
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
@@ -35,6 +36,9 @@
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QScrollBar>
+#include <QSignalBlocker>
+#include <QSlider>
+#include <QSpinBox>
 #include <QStatusBar>
 #include <QTimer>
 #include <QToolBar>
@@ -49,6 +53,8 @@ namespace {
 constexpr int kSimilarCount = 120;
 constexpr int kSearchCount = 200;
 constexpr int kExploreEvery = 5;
+// Autoscroll moves the board every 40 ms, as in B.LAIR_QT.
+constexpr int kAutoscrollIntervalMs = 40;
 constexpr int kUndoMs = 8000;
 constexpr int kTagsInMenu = 20;
 constexpr int kRelatedInMenu = 8;
@@ -90,8 +96,13 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
       m_previousButton(new QPushButton(m_pager)),
       m_nextButton(new QPushButton(m_pager)),
       m_moreButton(new QPushButton(m_pager)),
-      m_pageLabel(new QLabel(m_pager)),
-      m_pageNumbers(new QWidget(m_pager)),
+      m_pageSpin(new QSpinBox(m_pager)),
+      m_pageCountLabel(new QLabel(m_pager)),
+      m_endlessCheck(new QCheckBox(m_pager)),
+      m_loadMoreButton(new QPushButton(m_pager)),
+      m_autoscrollCheck(new QCheckBox(m_pager)),
+      m_autoscrollSpeed(new QSlider(Qt::Horizontal, m_pager)),
+      m_autoscrollTimer(new QTimer(this)),
       m_log(new QPlainTextEdit(this)),
       m_searchBox(new QLineEdit(this)),
       m_feedSeed(QRandomGenerator::global()->generate())
@@ -157,27 +168,75 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
     m_title->setContentsMargins(14, 0, 14, 0);
     layout->addWidget(m_title);
     layout->addWidget(m_board, 1);
-    auto *pagerLayout = new QHBoxLayout(m_pager);
+    // The same controls as under B.LAIR_QT's gallery.
+    auto *pagerLayout = new QVBoxLayout(m_pager);
     pagerLayout->setContentsMargins(14, 4, 14, 6);
+    pagerLayout->setSpacing(4);
     m_pager->setObjectName(QStringLiteral("pager"));
-    m_previousButton->setText(tr("‹ Previous"));
+    auto *pagesRow = new QHBoxLayout();
+    m_previousButton->setObjectName(QStringLiteral("previousPage"));
+    m_previousButton->setText(tr("◀ Previous"));
     m_previousButton->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageUp));
-    m_nextButton->setText(tr("Next ›"));
+    m_nextButton->setObjectName(QStringLiteral("nextPage"));
+    m_nextButton->setText(tr("Next ▶"));
     m_nextButton->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_PageDown));
-    pagerLayout->addStretch(1);
-    pagerLayout->addWidget(m_previousButton);
-    pagerLayout->addWidget(m_pageNumbers);
-    pagerLayout->addWidget(m_pageLabel);
-    pagerLayout->addWidget(m_nextButton);
-    auto *numbersLayout = new QHBoxLayout(m_pageNumbers);
-    numbersLayout->setContentsMargins(0, 0, 0, 0);
-    numbersLayout->setSpacing(2);
-    m_pageNumbers->setObjectName(QStringLiteral("pageNumbers"));
-    m_pageLabel->hide();
-    pagerLayout->addWidget(m_moreButton);
-    pagerLayout->addStretch(1);
+    m_pageSpin->setObjectName(QStringLiteral("pageSpin"));
+    m_pageSpin->setRange(1, 1);
+    // A typed number counts when Enter is pressed or the box is left, not
+    // at every digit.
+    m_pageSpin->setKeyboardTracking(false);
+    m_endlessCheck->setObjectName(QStringLiteral("endlessCheck"));
+    m_endlessCheck->setText(tr("Endless scrolling"));
+    m_endlessCheck->setToolTip(tr("One long board that grows while scrolling, instead of pages"));
+    m_loadMoreButton->setObjectName(QStringLiteral("loadMore"));
+    m_loadMoreButton->setText(tr("Load more"));
+    m_loadMoreButton->setToolTip(tr("The next page under the ones on the board"));
+    pagesRow->addWidget(m_previousButton);
+    pagesRow->addWidget(new QLabel(tr("Page:"), m_pager));
+    pagesRow->addWidget(m_pageSpin);
+    pagesRow->addWidget(m_pageCountLabel);
+    pagesRow->addWidget(m_nextButton);
+    pagesRow->addSpacing(16);
+    pagesRow->addWidget(m_endlessCheck);
+    pagesRow->addStretch(1);
+    pagesRow->addWidget(m_moreButton);
+    pagesRow->addWidget(m_loadMoreButton);
+    pagerLayout->addLayout(pagesRow);
+
+    auto *autoscrollRow = new QHBoxLayout();
+    m_autoscrollCheck->setObjectName(QStringLiteral("autoscrollCheck"));
+    m_autoscrollCheck->setText(tr("Autoscroll"));
+    m_autoscrollCheck->setToolTip(tr("Scrolls the board by itself and loads the next page at its end"));
+    m_autoscrollSpeed->setObjectName(QStringLiteral("autoscrollSpeed"));
+    m_autoscrollSpeed->setRange(1, 30);
+    m_autoscrollSpeed->setValue(6);
+    m_autoscrollSpeed->setFixedWidth(140);
+    autoscrollRow->addWidget(m_autoscrollCheck);
+    autoscrollRow->addWidget(new QLabel(tr("Speed:"), m_pager));
+    autoscrollRow->addWidget(m_autoscrollSpeed);
+    autoscrollRow->addStretch(1);
+    pagerLayout->addLayout(autoscrollRow);
+
+    m_autoscrollTimer->setInterval(kAutoscrollIntervalMs);
+    connect(m_autoscrollTimer, &QTimer::timeout, this, &MainWindow::autoscrollTick);
     connect(m_previousButton, &QPushButton::clicked, this, &MainWindow::previousPage);
     connect(m_nextButton, &QPushButton::clicked, this, &MainWindow::nextPage);
+    connect(m_pageSpin, &QSpinBox::valueChanged, this, [this](int value) {
+        if (value - 1 != m_view.page)
+            showPage(value - 1);
+    });
+    connect(m_endlessCheck, &QCheckBox::toggled, this, [this](bool on) {
+        Library::setEndlessBoard(on);
+        showPage(0);
+    });
+    connect(m_loadMoreButton, &QPushButton::clicked, this, &MainWindow::loadMore);
+    connect(m_autoscrollCheck, &QCheckBox::toggled, this, [this](bool on) {
+        if (on)
+            m_autoscrollTimer->start();
+        else
+            m_autoscrollTimer->stop();
+        updatePageControlsEnabled();
+    });
     connect(m_moreButton, &QPushButton::clicked, this, [this]() {
         if (m_view.mode == Mode::Search) {
             // The tags closest to the description, searched on the sites.
@@ -251,7 +310,10 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
     };
 
     // Queued: loading more makes the board longer, which checks again.
-    connect(m_board, &MasonryView::nearEnd, this, &MainWindow::loadMore, Qt::QueuedConnection);
+    connect(m_board, &MasonryView::nearEnd, this, [this]() {
+        if (Library::endlessBoard())
+            loadMore();
+    }, Qt::QueuedConnection);
     connect(m_board, &MasonryView::pinActivated, this, &MainWindow::showSimilar);
     connect(m_board, &MasonryView::pinAction, this, &MainWindow::act);
     connect(m_board, &MasonryView::pinMenuRequested, this, &MainWindow::openMenu);
@@ -288,13 +350,6 @@ void MainWindow::buildMenu(QToolButton *button)
     });
     saveToBlairqt->setCheckable(true);
     menu->addSeparator();
-    m_endlessAction = menu->addAction(tr("Endless scrolling"), this, [this](bool on) {
-        Library::setEndlessBoard(on);
-        showPage(0);
-    });
-    m_endlessAction->setCheckable(true);
-    m_endlessAction->setChecked(Library::endlessBoard());
-    m_endlessAction->setToolTip(tr("One long board that grows while scrolling, instead of pages"));
 
     QMenu *themes = menu->addMenu(tr("Theme"));
     themes->setObjectName(QStringLiteral("themeMenu"));
@@ -660,25 +715,32 @@ void MainWindow::showPage(int page)
     if (Library::endlessBoard()) {
         // "page" counts the parts loaded beyond the first.
         m_view.page = std::max(0, page);
-        m_shown = std::min(int(m_allItems.size()), kPageSize * (m_view.page + 1));
-        m_board->setItems(&m_store.pins(), m_allItems.mid(0, m_shown), m_emptyText);
+        showRange(0, kPageSize * (m_view.page + 1));
     } else {
         m_view.page = std::clamp(page, 0, pageCount() - 1);
-        m_shown = 0;
-        m_board->setItems(&m_store.pins(), m_allItems.mid(m_view.page * kPageSize, kPageSize), m_emptyText);
+        showRange(m_view.page * kPageSize, (m_view.page + 1) * kPageSize);
     }
-    updatePager();
     showStatus();
+}
+
+void MainWindow::showRange(int from, int end)
+{
+    const int total = int(m_allItems.size());
+    m_from = std::clamp(from, 0, total);
+    m_shown = std::clamp(end, m_from, total);
+    m_board->setItems(&m_store.pins(), m_allItems.mid(m_from, m_shown - m_from), m_emptyText);
+    updatePager();
 }
 
 void MainWindow::loadMore()
 {
-    if (!Library::endlessBoard() || m_shown >= m_allItems.size())
+    if (m_shown >= m_allItems.size())
         return;
     const int more = std::min(kPageSize, int(m_allItems.size()) - m_shown);
     m_board->appendItems(m_allItems.mid(m_shown, more));
     m_shown += more;
-    ++m_view.page;
+    // The page last loaded is the page the board is on.
+    m_view.page = (m_shown - 1) / kPageSize;
     updatePager();
 }
 
@@ -686,45 +748,19 @@ void MainWindow::updatePager()
 {
     const bool endless = Library::endlessBoard();
     const int count = pageCount();
-    const bool atEnd = endless ? m_shown >= m_allItems.size() : m_view.page == count - 1;
-    const bool paged = !endless && count > 1;
-    m_previousButton->setVisible(paged);
-    m_nextButton->setVisible(paged);
-    m_pageNumbers->setVisible(paged);
-    m_previousButton->setEnabled(m_view.page > 0);
-    m_nextButton->setEnabled(!atEnd);
+    const bool atEnd = m_shown >= m_allItems.size();
 
-    // 1 … 4 5 [6] 7 8 … 15: the first, the last, two either side.
-    QLayout *numbers = m_pageNumbers->layout();
-    while (QLayoutItem *item = numbers->takeAt(0)) {
-        // Later, not now: this may run inside the click of one of them.
-        if (QWidget *widget = item->widget()) {
-            widget->hide();
-            widget->setObjectName(QString());
-            widget->deleteLater();
-        }
-        delete item;
+    // Set without signals: the settings or a test may have changed them.
+    {
+        const QSignalBlocker blockSpin(m_pageSpin);
+        const QSignalBlocker blockEndless(m_endlessCheck);
+        m_pageSpin->setRange(1, count);
+        m_pageSpin->setValue(std::min(m_view.page + 1, count));
+        m_endlessCheck->setChecked(endless);
     }
-    if (paged) {
-        int previous = -1;
-        for (int i = 0; i < count; ++i) {
-            if (i != 0 && i != count - 1 && std::abs(i - m_view.page) > 2)
-                continue;
-            if (previous >= 0 && i - previous > 1)
-                numbers->addWidget(new QLabel(QStringLiteral("…"), m_pageNumbers));
-            auto *button = new QPushButton(QString::number(i + 1), m_pageNumbers);
-            button->setObjectName(QStringLiteral("page%1").arg(i + 1));
-            button->setFlat(i != m_view.page);
-            button->setCheckable(true);
-            button->setChecked(i == m_view.page);
-            button->setMinimumWidth(button->fontMetrics().horizontalAdvance(QStringLiteral("000")) + 12);
-            button->setMaximumWidth(button->minimumWidth() + 16);
-            button->setToolTip(tr("Page %1 of %2").arg(i + 1).arg(count));
-            connect(button, &QPushButton::clicked, this, [this, i]() { showPage(i); });
-            numbers->addWidget(button);
-            previous = i;
-        }
-    }
+    m_pageCountLabel->setText(tr("of %1").arg(count));
+    m_loadMoreButton->setEnabled(!atEnd);
+    updatePageControlsEnabled();
 
     // At the end of the suggestions, or of what fits a description: more,
     // from the sites.
@@ -735,7 +771,37 @@ void MainWindow::updatePager()
                                    : tr("The end of the suggestions: look for new ones on the chosen sites"));
     m_moreButton->setVisible((m_view.mode == Mode::Feed || m_view.mode == Mode::Search || m_view.mode == Mode::Tag)
                              && atEnd);
-    m_pager->setVisible(paged || m_moreButton->isVisibleTo(m_pager));
+}
+
+void MainWindow::updatePageControlsEnabled()
+{
+    // The endless board and autoscroll keep appending pages to one board, so
+    // a page number would describe nothing the user can see.
+    const bool appending = Library::endlessBoard() || m_autoscrollCheck->isChecked();
+    const int count = pageCount();
+    m_pageSpin->setEnabled(!appending && count > 1);
+    m_previousButton->setEnabled(!appending && m_from > 0);
+    m_nextButton->setEnabled(!appending && m_shown < m_allItems.size());
+    const QString hint = appending ? tr("Pages are inactive while endless scrolling or autoscroll is on.") : QString();
+    m_pageSpin->setToolTip(hint.isEmpty() ? tr("Page %1 of %2").arg(m_view.page + 1).arg(count) : hint);
+    m_previousButton->setToolTip(hint);
+    m_nextButton->setToolTip(hint);
+}
+
+void MainWindow::autoscrollTick()
+{
+    QScrollBar *bar = m_board->verticalScrollBar();
+    // At the end (or nothing to scroll yet): the next page, hands-free.
+    if (bar->maximum() <= 0 || bar->value() >= bar->maximum()) {
+        if (m_shown >= m_allItems.size()) {
+            m_autoscrollCheck->setChecked(false);
+            statusBar()->showMessage(tr("The end of the board - autoscroll stopped."));
+            return;
+        }
+        loadMore();
+        return;
+    }
+    bar->setValue(bar->value() + m_autoscrollSpeed->value());
 }
 
 void MainWindow::showStatus()
@@ -776,14 +842,16 @@ void MainWindow::nextPage()
 {
     if (Library::endlessBoard())
         loadMore();
-    else if (m_view.page + 1 < pageCount())
+    else if (m_shown < m_allItems.size())
         showPage(m_view.page + 1);
 }
 
 void MainWindow::previousPage()
 {
-    if (!Library::endlessBoard() && m_view.page > 0)
-        showPage(m_view.page - 1);
+    // From pages loaded with "Load more", back to the one before the first.
+    const int first = m_from / kPageSize;
+    if (!Library::endlessBoard() && first > 0)
+        showPage(first - 1);
 }
 
 void MainWindow::showFeed() { display({Mode::Feed, -1, 0, 0, {}, 0}, true); }
@@ -981,24 +1049,34 @@ void MainWindow::reload()
     for (const int index : std::as_const(m_allItems))
         ids.append(m_store.pins().at(index).id);
     const int scroll = m_board->verticalScrollBar()->value();
-    const int page = m_view.page;
+    const int from = m_from;
+    const int end = m_shown;
 
     m_store.reload();
     QHash<qint64, int> indexOf;
     for (int i = 0; i < m_store.pins().size(); ++i)
         indexOf.insert(m_store.pins().at(i).id, i);
     m_allItems.clear();
-    for (const qint64 id : std::as_const(ids)) {
-        const int index = indexOf.value(id, -1);
-        if (index >= 0)
-            m_allItems.append(index);
+    // The board's part moves with what is gone before and within it.
+    int newFrom = 0;
+    int newEnd = 0;
+    for (int i = 0; i < ids.size(); ++i) {
+        const int index = indexOf.value(ids.at(i), -1);
+        if (index < 0)
+            continue;
+        m_allItems.append(index);
+        if (i < from)
+            ++newFrom;
+        if (i < end)
+            ++newEnd;
     }
     rebindHistory();
     if (!rebind(m_view)) {
         display({Mode::Feed, -1, 0, 0, {}, 0}, false);
         return;
     }
-    showPage(page);
+    showRange(newFrom, newEnd);
+    showStatus();
     m_board->verticalScrollBar()->setValue(scroll);
 }
 
@@ -1035,6 +1113,8 @@ void MainWindow::judge(int pinIndex, int verdict)
         || (verdict <= 0 && m_view.mode == Mode::Liked);
     if (leaves) {
         const qsizetype at = m_allItems.indexOf(pinIndex);
+        if (at >= 0 && at < m_from)
+            --m_from;
         if (at >= 0 && at < m_shown)
             --m_shown;
         m_allItems.removeAll(pinIndex);

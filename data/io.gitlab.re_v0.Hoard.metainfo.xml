@@ -34,6 +34,13 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.7.1" date="2026-11-20">
+      <description>
+        <p>Pages are moved through as in B.LAIR_QT: Previous, a page box and
+        Next, Load more, endless scrolling next to them, and autoscroll with
+        its speed. Reloading keeps the pages that were loaded.</p>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-11-20">
       <description>
         <p>Page numbers to choose a page, and an endless board as an option.

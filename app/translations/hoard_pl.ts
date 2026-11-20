@@ -274,12 +274,48 @@ Kliknij „Pobierz nowe”, żeby znaleźć obrazy podobne do twojej biblioteki.
             <translation>Znajduje obrazy pasujące do opisu, w twojej bibliotece i propozycjach. CLIP najlepiej rozumie angielski: „a girl reading in the rain”. (Ctrl+F)</translation>
         </message>
         <message>
-            <source>‹ Previous</source>
-            <translation>‹ Poprzednia</translation>
+            <source>◀ Previous</source>
+            <translation>◀ Poprz.</translation>
         </message>
         <message>
-            <source>Next ›</source>
-            <translation>Następna ›</translation>
+            <source>Next ▶</source>
+            <translation>Nast. ▶</translation>
+        </message>
+        <message>
+            <source>Page:</source>
+            <translation>Strona:</translation>
+        </message>
+        <message>
+            <source>of %1</source>
+            <translation>z %1</translation>
+        </message>
+        <message>
+            <source>Load more</source>
+            <translation>Wczytaj więcej</translation>
+        </message>
+        <message>
+            <source>The next page under the ones on the board</source>
+            <translation>Następna strona pod tymi, które są na tablicy</translation>
+        </message>
+        <message>
+            <source>Autoscroll</source>
+            <translation>Autoscroll</translation>
+        </message>
+        <message>
+            <source>Scrolls the board by itself and loads the next page at its end</source>
+            <translation>Przewija tablicę sam i na jej końcu wczytuje następną stronę</translation>
+        </message>
+        <message>
+            <source>Speed:</source>
+            <translation>Szybkość:</translation>
+        </message>
+        <message>
+            <source>Pages are inactive while endless scrolling or autoscroll is on.</source>
+            <translation>Strony są nieaktywne, dopóki działa przewijanie bez końca lub autoscroll.</translation>
+        </message>
+        <message>
+            <source>The end of the board - autoscroll stopped.</source>
+            <translation>Koniec tablicy - autoscroll zatrzymany.</translation>
         </message>
         <message>
             <source>Find more</source>

@@ -150,12 +150,48 @@
             <translation>Finder de billeder, der passer til en beskrivelse, i dit bibliotek og forslagene. CLIP forstår engelsk bedst: “a girl reading in the rain”. (Ctrl+F)</translation>
         </message>
         <message>
-            <source>‹ Previous</source>
-            <translation>‹ Forrige</translation>
+            <source>◀ Previous</source>
+            <translation>◀ Forrige</translation>
         </message>
         <message>
-            <source>Next ›</source>
-            <translation>Næste ›</translation>
+            <source>Next ▶</source>
+            <translation>Næste ▶</translation>
+        </message>
+        <message>
+            <source>Page:</source>
+            <translation>Side:</translation>
+        </message>
+        <message>
+            <source>of %1</source>
+            <translation>af %1</translation>
+        </message>
+        <message>
+            <source>Load more</source>
+            <translation>Indlæs mere</translation>
+        </message>
+        <message>
+            <source>The next page under the ones on the board</source>
+            <translation>Den næste side under dem, der er på tavlen</translation>
+        </message>
+        <message>
+            <source>Autoscroll</source>
+            <translation>Autoscroll</translation>
+        </message>
+        <message>
+            <source>Scrolls the board by itself and loads the next page at its end</source>
+            <translation>Ruller tavlen af sig selv og indlæser den næste side ved dens slutning</translation>
+        </message>
+        <message>
+            <source>Speed:</source>
+            <translation>Hastighed:</translation>
+        </message>
+        <message>
+            <source>Pages are inactive while endless scrolling or autoscroll is on.</source>
+            <translation>Sidekontrollerne er deaktiveret, mens uendelig rulning eller autoscroll er slået til.</translation>
+        </message>
+        <message>
+            <source>The end of the board - autoscroll stopped.</source>
+            <translation>Slutningen af tavlen - autoscroll stoppet.</translation>
         </message>
         <message>
             <source>Find more</source>

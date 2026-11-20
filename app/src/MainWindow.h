@@ -27,7 +27,10 @@ class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QProcess;
+class QCheckBox;
 class QPushButton;
+class QSlider;
+class QSpinBox;
 class QTimer;
 class QToolButton;
 
@@ -101,7 +104,9 @@ public slots:
     void nextPage();
     void previousPage();
     void showPage(int page);
-    // With the endless board: the next part of the view, under the rest.
+    // The next page of the view, under what is on the board. The endless
+    // board does it by itself near its end; "Load more" and autoscroll do it
+    // on pages too, as B.LAIR_QT's do.
     void loadMore();
     // Works out the view again; newDraw - Refresh - also draws the feed's
     // exploration anew.
@@ -137,6 +142,12 @@ private:
     bool rebind(View &view) const;
     void rebindHistory();
     void updatePager();
+    // Shows m_allItems[from, end) on the board.
+    void showRange(int from, int end);
+    // Pages are moved through one at a time only while nothing appends:
+    // neither the endless board nor autoscroll.
+    void updatePageControlsEnabled();
+    void autoscrollTick();
     void showStatus();
     void openMenu(int pinIndex, const QPoint &globalPos);
     void judge(int pinIndex, int verdict);
@@ -161,13 +172,20 @@ private:
     QToolButton *m_undoButton;
     QTimer *m_undoTimer;
     QWidget *m_pager;
+    // Under the board, as in B.LAIR_QT: ◀ Page [n] of N ▶, endless
+    // scrolling, Load more; below them autoscroll and its speed.
     QPushButton *m_previousButton;
     QPushButton *m_nextButton;
     QPushButton *m_moreButton;
-    QLabel *m_pageLabel;
-    QWidget *m_pageNumbers;
-    QAction *m_endlessAction = nullptr;
-    // With the endless board: how many of m_allItems are on it.
+    QSpinBox *m_pageSpin;
+    QLabel *m_pageCountLabel;
+    QCheckBox *m_endlessCheck;
+    QPushButton *m_loadMoreButton;
+    QCheckBox *m_autoscrollCheck;
+    QSlider *m_autoscrollSpeed;
+    QTimer *m_autoscrollTimer;
+    // The part of m_allItems on the board: [m_from, m_shown).
+    int m_from = 0;
     int m_shown = 0;
     QPlainTextEdit *m_log;
     View m_view;
