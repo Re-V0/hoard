@@ -41,6 +41,10 @@ class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     explicit MainWindow(const QString &databasePath, QWidget *parent = nullptr);
+    // Stops what Python is doing for this window first: a QProcess deleted
+    // while running finishes - and would run the next job - in the middle
+    // of the window's destruction.
+    ~MainWindow() override;
 
     // What the board shows; for the tests.
     enum class Mode { Feed, Library, Liked, Similar, Search, Tag };
@@ -152,7 +156,13 @@ private:
     void openMenu(int pinIndex, const QPoint &globalPos);
     void judge(int pinIndex, int verdict);
     void save(int pinIndex);
-    void runNext();
+    // Two lanes, each with its own process and queue: the long jobs (import,
+    // fetch, embed, train) and the quick ones (save, an original, the
+    // vocabulary), so that a save does not wait for a fetch of minutes.
+    enum Lane { Long = 0, Quick = 1 };
+    static Lane laneFor(const QStringList &arguments);
+    bool pythonBusy() const;
+    void runNext(int lane);
     QProcessEnvironment pythonEnvironment() const;
     // Descriptions go to a Python process that stays: the model loads once.
     void describe(const QString &text);
@@ -197,14 +207,19 @@ private:
     QAction *m_searchAction = nullptr;
     // Descriptions read this session, by their text.
     QHash<QString, std::vector<float>> m_descriptions;
-    QProcess *m_python = nullptr;
+    struct PythonLane {
+        QProcess *process = nullptr;
+        QList<Job> queue;
+        QString output;
+        // Whether what ran since the queue was last empty changes the view.
+        bool refreshAfter = false;
+    };
+    PythonLane m_lanes[2];
     QProcess *m_describer = nullptr;
     QByteArray m_describerOutput;
     QStringList m_describing; // sent to it, in order, not answered yet
-    QList<Job> m_queue;
-    QString m_output;
-    // Whether what ran since the queue was last empty changes the view.
-    bool m_refreshAfter = false;
+
+
     // The feed's draw (its exploration): new at every Refresh, the same in
     // between, so that saving or liking does not shuffle the board.
     quint32 m_feedSeed;

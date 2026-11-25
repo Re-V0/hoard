@@ -31,6 +31,7 @@
 #include <QJsonObject>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
 #include <QCheckBox>
 #include <QSpinBox>
@@ -1279,7 +1280,8 @@ void testQueue()
         check("fake package written", init.open(QIODevice::WriteOnly));
         QFile main(fake.filePath(QStringLiteral("hoard_ml/__main__.py")));
         check("fake command written", main.open(QIODevice::WriteOnly));
-        main.write(QStringLiteral("import sys\nopen(%1, 'a').write(sys.argv[1] + '\\n')\n"
+        main.write(QStringLiteral("import sys, time\nopen(%1, 'a').write(sys.argv[1] + '\\n')\n"
+                                  "time.sleep(4 if sys.argv[1] == 'fetch-slow' else 0)\n"
                                   "sys.exit(1 if sys.argv[1] in ('embed', 'fetch') else 0)\n")
                        .arg(QStringLiteral("'") + ran + QStringLiteral("'")).toUtf8());
     }
@@ -1305,6 +1307,34 @@ void testQueue()
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     check("a failed \"fetch\" does stop what was to follow it", lines() == QStringList{QStringLiteral("fetch")},
           lines().join(QLatin1Char(' ')));
+
+    // A save does not wait for a long job.
+    QFile::remove(ran);
+    window.runPython({{QStringLiteral("fetch-slow")}}, false);
+    waitFor(3000, [&lines]() { return !lines().isEmpty(); });
+    window.runJob({{QStringLiteral("save"), QStringLiteral("1")}, {}});
+    QElapsedTimer quick;
+    quick.start();
+    waitFor(3000, [&lines]() { return lines().contains(QStringLiteral("save")); });
+    check("a save runs beside a long job, not after it", lines().contains(QStringLiteral("save")) && quick.elapsed() < 3000,
+          QStringLiteral("%1 ms").arg(quick.elapsed()));
+    waitFor(8000, [&window]() { return window.findChildren<QProcess *>().isEmpty(); });
+
+    // Closing the window while Python works.
+    QFile::remove(ran);
+    {
+        auto *closing = new MainWindow(dir.filePath(QStringLiteral("hoard.sqlite3")));
+        closing->askForFolder = []() { return QString(); };
+        closing->runPython({{QStringLiteral("fetch-slow")}, {QStringLiteral("train")}}, false);
+        waitFor(3000, [&lines]() { return !lines().isEmpty(); });
+        delete closing;
+    }
+    QElapsedTimer after;
+    after.start();
+    while (after.elapsed() < 1500)
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    check("closing the window mid-job stops it, and nothing after it starts",
+          lines() == QStringList{QStringLiteral("fetch-slow")}, lines().join(QLatin1Char(' ')));
     qunsetenv("HOARD_ML_DIR");
 }
 

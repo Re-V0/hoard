@@ -34,6 +34,14 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.7.3" date="2026-11-25">
+      <description>
+        <p>Closing HOARD while Python worked could crash it. Saving and copying
+        no longer wait behind a long "Find new". A connection cut off while a
+        picture downloads no longer ends the whole fetch, and every site is
+        asked at once.</p>
+      </description>
+    </release>
     <release version="0.7.2" date="2026-11-25">
       <description>
         <p>Searching e621 and e926 works again (their answers changed). The same picture
