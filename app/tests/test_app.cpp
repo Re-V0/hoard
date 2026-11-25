@@ -250,6 +250,11 @@ void testRanking()
         for (const auto &item : Ranker::feed(inputFor(untagged)))
             bareOffered = bareOffered || item.pin == int(untagged.pins.size() - 1);
         check("a suggestion without tags still comes, with a neutral score", bareOffered);
+        untagged.pins.last().duplicateOf = 1;
+        bool copyOfferedAgain = false;
+        for (const auto &item : Ranker::feed(inputFor(untagged)))
+            copyOfferedAgain = copyOfferedAgain || item.pin == int(untagged.pins.size() - 1);
+        check("a suggestion marked as another's copy is left out", !copyOfferedAgain);
     }
     Ranker::FeedInput tagsOnly = inputFor(copies);
     tagsOnly.duplicates = nullptr;

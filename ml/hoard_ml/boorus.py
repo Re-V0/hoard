@@ -17,7 +17,9 @@ import io
 import json
 import math
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import urllib.parse
 import urllib.request
 from collections import Counter
@@ -31,11 +33,13 @@ from . import sources as sites
 
 SITE = "Danbooru"
 BASE = "https://danbooru.donmai.us"
-USER_AGENT = "hoard/0.7 (personal prototype)"
+USER_AGENT = "hoard/0.7.2 (personal prototype)"
 SKIPPED_EXTENSIONS = {"mp4", "webm", "zip", "swf", "mkv", "mov"}
 PREVIEW_SIZE = 360
 # How deep one search goes when the first pages hold nothing new.
 MAX_PAGES = 4
+# Sites asked side by side; B.LAIR_QT's list has 13, and users add more.
+MAX_SITES_AT_ONCE = 24
 
 # Tags on a large share of all posts describe nothing in particular.
 TOO_COMMON = 1_500_000
@@ -43,17 +47,20 @@ _UNSAFE = re.compile(r'[\\/:*?"<>|\s]')
 
 
 class Polite:
-    """Waits so that calls are at least `interval` seconds apart."""
+    """Waits so that calls are at least `interval` seconds apart - also when
+    several threads share it."""
 
     def __init__(self, interval: float):
         self.interval = interval
         self.last = 0.0
+        self.lock = threading.Lock()
 
     def wait(self):
-        delay = self.last + self.interval - time.monotonic()
-        if delay > 0:
-            time.sleep(delay)
-        self.last = time.monotonic()
+        with self.lock:
+            delay = self.last + self.interval - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            self.last = time.monotonic()
 
 
 API = Polite(1.0)
@@ -61,12 +68,16 @@ IMAGES = Polite(0.25)
 _per_host: dict[tuple[str, str], Polite] = {}
 
 
+_per_host_lock = threading.Lock()
+
+
 def limiter_for(url: str, kind: str) -> Polite:
     """One API limiter and one picture limiter per host."""
     key = (urllib.parse.urlparse(url).hostname or "", kind)
-    if key not in _per_host:
-        _per_host[key] = Polite(1.0 if kind == "api" else 0.25)
-    return _per_host[key]
+    with _per_host_lock:
+        if key not in _per_host:
+            _per_host[key] = Polite(1.0 if kind == "api" else 0.25)
+        return _per_host[key]
 
 
 def get(url: str, limiter: Polite, headers: dict | None = None) -> bytes:
@@ -76,17 +87,75 @@ def get(url: str, limiter: Polite, headers: dict | None = None) -> bytes:
         return response.read()
 
 
-def tag_counts(names: list[str]) -> dict[str, int]:
+def tag_counts(names: list[str], log=None) -> dict[str, int]:
     """How many posts on Danbooru carry each tag. Danbooru stands in for
-    every site: tag names are mostly shared, and it is the largest."""
+    every site: tag names are mostly shared, and it is the largest. A part
+    that fails (Danbooru can take half a minute for a hundred tags) is
+    left out, not the whole."""
     counts = {}
     for start in range(0, len(names), 100):
         chunk = names[start:start + 100]
         query = urllib.parse.urlencode({"search[name_comma]": ",".join(chunk), "limit": 1000,
                                         "only": "name,post_count"})
-        for tag in json.loads(get(f"{BASE}/tags.json?{query}", API)):
-            counts[tag["name"]] = tag["post_count"]
+        try:
+            for tag in json.loads(get(f"{BASE}/tags.json?{query}", API)):
+                counts[tag["name"]] = tag["post_count"]
+        except (OSError, ValueError) as error:
+            if log:
+                log(f"  tag counts {start + 1}-{start + len(chunk)}: {error}")
+            continue
+        # Asked and not there: Danbooru does not know the tag.
+        for name in chunk:
+            counts.setdefault(name, 0)
     return counts
+
+
+COUNTS_KEPT_DAYS = 30
+
+
+def cached_tag_counts(db, names, log=print) -> dict[str, int]:
+    """tag_counts(), kept in the database for a month: only tags not known
+    yet, or known too long, are asked."""
+    from datetime import datetime, timedelta, timezone
+    names = sorted(set(names))
+    since = (datetime.now(timezone.utc) - timedelta(days=COUNTS_KEPT_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    known = {}
+    for start in range(0, len(names), 500):
+        chunk = names[start:start + 500]
+        marks = ",".join("?" * len(chunk))
+        known.update(db.execute(f"SELECT tag, count FROM tag_counts WHERE fetched_at >= ? AND tag IN ({marks})",
+                                [since, *chunk]).fetchall())
+    missing = [n for n in names if n not in known]
+    if missing:
+        log(f"looking up {len(missing)} tags on {SITE} ({len(known)} known already)")
+        fresh = tag_counts(missing, log)
+        db.executemany("INSERT OR REPLACE INTO tag_counts (tag, count, fetched_at) VALUES (?, ?, ?)",
+                       [(t, c, pindb.now()) for t, c in fresh.items()])
+        db.commit()
+        known.update(fresh)
+    return {t: c for t, c in known.items() if c > 0}
+
+
+_HASH = re.compile(r"(?<![0-9a-f])([0-9a-f]{40}|[0-9a-f]{32})(?![0-9a-f])")
+
+
+def file_hash(*addresses) -> str:
+    """The MD5 (or SHA-1) most boorus name their files by: the same picture
+    copied from one site to another keeps it."""
+    for address in addresses:
+        match = _HASH.search(Path(urllib.parse.urlparse(address or "").path).name.lower())
+        if match:
+            return match.group(1)
+    return ""
+
+
+def known_hashes(db) -> set[str]:
+    hashes = set()
+    for file_url, local_path in db.execute("SELECT file_url, local_path FROM images"):
+        h = file_hash(file_url, local_path)
+        if h:
+            hashes.add(h)
+    return hashes
 
 
 def distinctive_tags(kept_tags: list[list[str]], site_counts: dict[str, int], blacklist: set[str],
@@ -160,17 +229,14 @@ def fetch_candidates(db, queries: int, per_query: int, ratings: set[str], blackl
         " AND id NOT IN (SELECT image_id FROM feedback WHERE verdict = -1)"
     ).fetchall()
     kept_tags = [row[0].split() for row in kept if row[0]]
-    names = sorted({t for tags in kept_tags for t in tags})
-    if not names:
+    if not kept_tags:
         log("nothing kept has tags yet; import the library first")
         return 0
+    # Only tags on two kept pictures or more can be chosen (distinctive_tags).
+    seen = Counter(t for tags in kept_tags for t in set(tags))
+    names = sorted(t for t, n in seen.items() if n >= 2)
     if counts is None:
-        log(f"looking up {len(names)} tags on {SITE}")
-        try:
-            counts = tag_counts(names)
-        except OSError as error:
-            log(f"  {SITE} could not be asked ({error}); taking the most frequent tags")
-            counts = {}
+        counts = cached_tag_counts(db, names, log)
 
     # Part of the searches go to tags close to the user's taste in the tag
     # network that HOARD has not searched yet: the rest would keep asking
@@ -184,10 +250,7 @@ def fetch_candidates(db, queries: int, per_query: int, ratings: set[str], blackl
         seeds = distinctive_tags(kept_tags, counts, global_blacklist, 15)
         options = tagnet.discovery_tags(net, seeds, kept_tags, wanted * 5, tagnet.searched(db), global_blacklist)
         if counts:
-            try:
-                counts = {**counts, **tag_counts(options)}
-            except OSError:
-                pass
+            counts = {**counts, **cached_tag_counts(db, options, log)}
             discoveries = tagnet.discovery_tags(net, seeds, kept_tags, wanted, tagnet.searched(db), global_blacklist,
                                                 counts)
         else:
@@ -204,8 +267,12 @@ def fetch_candidates(db, queries: int, per_query: int, ratings: set[str], blackl
 
 def _fetch(db, searches, per_query, ratings, blacklist_for, chosen, log, searches_for_blacklist=None) -> int:
     """Asks each chosen site each search (a list of tags) and stores what
-    is new; searches_for_blacklist(blacklist) works them out per site."""
-    added = 0
+    is new; searches_for_blacklist(blacklist) works them out per site. The
+    sites are asked side by side - each keeps its own pace - and only this
+    thread writes to the database. A post whose file HOARD has already
+    (the same hash, from another site) is skipped."""
+    from . import tagnet
+    jobs = []
     for source in chosen:
         if not source.supported:
             log(f"{source.name}: HOARD cannot search {source.flavor} sites; skipped")
@@ -213,48 +280,84 @@ def _fetch(db, searches, per_query, ratings, blacklist_for, chosen, log, searche
         blacklist = blacklist_for(source.name)
         site_searches = searches if searches is not None else searches_for_blacklist(blacklist)
         site_searches = [s for s in site_searches if not ({t.lower() for t in s} & blacklist)]
+        if not site_searches:
+            continue
         log(f"{source.name}: searching for " + ", ".join(" ".join(s) for s in site_searches))
-        from . import tagnet
         tagnet.mark_searched(db, {t for s in site_searches for t in s})
         known = {row[0] for row in db.execute("SELECT post_id FROM images WHERE source = ?", (source.name,))}
-        headers = source.headers(USER_AGENT)
+        jobs.append((source, site_searches, blacklist, known))
+    if not jobs:
+        return 0
 
-        def fetch(url, extra_headers, source=source, headers=headers):
-            return get(url, limiter_for(url, "api"), {**headers, **extra_headers})
+    hashes = known_hashes(db)
+    lock = threading.Lock()
 
-        for search in site_searches:
-            tag = " ".join(search)
-            # Further pages while the first ones hold only what is known:
-            # "Find new" again finds new pictures, not the same ones.
-            new = found = 0
-            for page in range(1, MAX_PAGES + 1):
-                try:
-                    posts = sites.search(source, search, page, per_query, fetch)
-                except (OSError, ValueError, sites.SourceError) as error:
-                    log(f"  {tag}: {error}")
-                    break
-                found += len(posts)
-                for post in posts:
-                    if post.id in known or not acceptable(post, ratings, blacklist):
-                        continue
-                    try:
-                        thumb, width, height = save_preview(post.preview_url, source.name, post.id, headers)
-                    except (OSError, ValueError, Image.DecompressionBombError) as error:
-                        log(f"  picture of {post.id} failed: {error}")
-                        continue
-                    if pindb.add_image(db, kind="candidate", source=source.name, post_id=post.id,
-                                       thumb_path=str(thumb), post_url=post.post_url, width=width, height=height,
-                                       tags=" ".join(post.tags), rating=post.rating, file_url=post.file_url,
-                                       meta=post.meta()):
-                        added += 1
-                        new += 1
-                        known.add(post.id)
-                    # At once: no write lock is held while the next picture downloads.
-                    db.commit()
-                if new >= per_query // 2 or len(posts) < per_query:
-                    break
-            log(f"  {tag}: {found} found, {new} new")
+    def say(line):
+        with lock:
+            log(line)
+
+    added = copies = 0
+    # Every site at once: each keeps its own pace towards its own server.
+    with ThreadPoolExecutor(max_workers=min(MAX_SITES_AT_ONCE, len(jobs))) as pool:
+        futures = [pool.submit(_collect, source, site_searches, per_query, ratings, blacklist, known, say)
+                   for source, site_searches, blacklist, known in jobs]
+        for future in as_completed(futures):
+            source, found = future.result()
+            for post, thumb, width, height in found:
+                h = file_hash(post.file_url, post.preview_url)
+                if h and h in hashes:
+                    copies += 1
+                    continue
+                if pindb.add_image(db, kind="candidate", source=source.name, post_id=post.id,
+                                   thumb_path=str(thumb), post_url=post.post_url, width=width, height=height,
+                                   tags=" ".join(post.tags), rating=post.rating, file_url=post.file_url,
+                                   meta=post.meta()):
+                    added += 1
+                    if h:
+                        hashes.add(h)
+            db.commit()
+    if copies:
+        log(f"{copies} posts left out: the same file is here already, from another site")
     return added
+
+
+def _collect(source, site_searches, per_query, ratings, blacklist, known, log):
+    """One site's part of a fetch, in a thread of its own: the posts found
+    and their pictures, saved to the cache. Writes nothing to the database."""
+    headers = source.headers(USER_AGENT)
+    known = set(known)
+    found_posts = []
+
+    def fetch(url, extra_headers):
+        return get(url, limiter_for(url, "api"), {**headers, **extra_headers})
+
+    for search in site_searches:
+        tag = " ".join(search)
+        # Further pages while the first ones hold only what is known:
+        # "Find new" again finds new pictures, not the same ones.
+        new = found = 0
+        for page in range(1, MAX_PAGES + 1):
+            try:
+                posts = sites.search(source, search, page, per_query, fetch)
+            except (OSError, ValueError, sites.SourceError) as error:
+                log(f"  {source.name}, {tag}: {error}")
+                break
+            found += len(posts)
+            for post in posts:
+                if post.id in known or not acceptable(post, ratings, blacklist):
+                    continue
+                try:
+                    thumb, width, height = save_preview(post.preview_url, source.name, post.id, headers)
+                except (OSError, ValueError, Image.DecompressionBombError) as error:
+                    log(f"  {source.name}: picture of {post.id} failed: {error}")
+                    continue
+                known.add(post.id)
+                found_posts.append((post, thumb, width, height))
+                new += 1
+            if new >= per_query // 2 or len(posts) < per_query:
+                break
+        log(f"  {source.name}, {tag}: {found} found, {new} new")
+    return source, found_posts
 
 
 def related_tags(tag: str, limit: int = 25) -> list[tuple[str, float]]:

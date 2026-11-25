@@ -660,7 +660,7 @@ void MainWindow::display(const View &view, bool remember)
         QVector<int> near;
         for (const int row : rows) {
             const int index = byLook ? m_store.pinOfClipRow(row) : m_store.pinOfRow(row);
-            if (index >= 0 && pins.at(index).verdict >= 0 && !Ranker::isBlacklisted(pins.at(index), m_blacklist))
+            if (index >= 0 && pins.at(index).verdict >= 0 && !pins.at(index).isCopy() && !Ranker::isBlacklisted(pins.at(index), m_blacklist))
                 near.append(index);
         }
         // Every fifth place: a picture further away that shares at least a
@@ -676,7 +676,7 @@ void MainWindow::display(const View &view, bool remember)
         const QVector<int> rows = Ranker::nearest(m_store.clipVectors(), m_descriptions.value(view.query), kSearchCount);
         for (const int row : rows) {
             const int index = m_store.pinOfClipRow(row);
-            if (index >= 0 && pins.at(index).verdict >= 0 && !Ranker::isBlacklisted(pins.at(index), m_blacklist))
+            if (index >= 0 && pins.at(index).verdict >= 0 && !pins.at(index).isCopy() && !Ranker::isBlacklisted(pins.at(index), m_blacklist))
                 items.append(index);
         }
         m_title->setText(tr("“%1”").arg(view.query));
@@ -688,7 +688,7 @@ void MainWindow::display(const View &view, bool remember)
         std::vector<std::pair<float, int>> scored;
         for (int i = 0; i < pins.size(); ++i) {
             const Pin &pin = pins.at(i);
-            if (pin.verdict < 0 || Ranker::isBlacklisted(pin, m_blacklist))
+            if (pin.verdict < 0 || pin.isCopy() || Ranker::isBlacklisted(pin, m_blacklist))
                 continue;
             const QString &tags = pin.tags.isEmpty() ? pin.guessedTags : pin.tags;
             if (!tags.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(view.query))

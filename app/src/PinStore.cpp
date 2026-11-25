@@ -100,6 +100,7 @@ bool PinStore::open(const QString &path)
         {QStringLiteral("images"), QStringLiteral("file_url"), QStringLiteral("TEXT")},
         {QStringLiteral("images"), QStringLiteral("meta"), QStringLiteral("TEXT NOT NULL DEFAULT '{}'")},
         {QStringLiteral("images"), QStringLiteral("guessed_tags"), QStringLiteral("TEXT NOT NULL DEFAULT ''")},
+        {QStringLiteral("images"), QStringLiteral("duplicate_of"), QStringLiteral("INTEGER")},
         {QStringLiteral("taste"), QStringLiteral("auc"), QStringLiteral("REAL")}};
     for (const auto &[table, column, type] : added) {
         bool present = false;
@@ -129,7 +130,7 @@ bool PinStore::reload()
     QSqlQuery q(m_db);
     q.prepare(QStringLiteral(
         "SELECT images.id, kind, source, post_id, local_path, thumb_path, post_url, tags, rating, width, height,"
-        "       feedback.verdict, tagspace.vector, guessed_tags, clip.vector"
+        "       feedback.verdict, tagspace.vector, guessed_tags, clip.vector, duplicate_of"
         " FROM images"
         " LEFT JOIN feedback ON feedback.image_id = images.id"
         " LEFT JOIN embeddings AS tagspace ON tagspace.image_id = images.id AND tagspace.model = :model"
@@ -156,6 +157,7 @@ bool PinStore::reload()
         pin.height = q.value(10).toInt();
         pin.verdict = q.value(11).toInt();
         pin.guessedTags = q.value(13).toString();
+        pin.duplicateOf = q.value(15).toLongLong();
         const QByteArray blob = q.value(12).toByteArray();
         if (!blob.isEmpty()) {
             const std::vector<float> values = floatsFromBlob(blob);

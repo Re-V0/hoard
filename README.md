@@ -101,9 +101,16 @@ HOARD speaks every engine B.LAIR_QT does - danbooru, gelbooru, scraped
 gelbooru (no API), moebooru, e621, philomena, shimmie, szurubooru - and
 **B.LAIR_QT's Python plugins** (`build_search_request` / `parse_response`),
 so a plugin written for one works in both. A site that wants an account
-takes a login and an API key, kept like B.LAIR_QT keeps them. Each site is
-asked at most once a second; tag rarity comes from Danbooru's counts, which
-stand in for every site.
+takes a login and an API key, kept like B.LAIR_QT keeps them. The sites are
+asked side by side, each at most once a second; tag rarity comes from
+Danbooru's counts, which stand in for every site and are kept for a month
+(Danbooru takes up to half a minute for a hundred tags).
+
+Boorus copy each other's posts. A post whose file HOARD already has - the
+same MD5 or SHA-1 most boorus name files by - is not added, and training
+marks the rest of the copies: by look with the CLIP add-on (cosine ≥ 0.95),
+by that hash without it. What you keep or liked counts as the original,
+then the oldest suggestion. Copies stay off every view.
 
 The two programs stay in step both ways:
 
@@ -202,8 +209,8 @@ previews (anything from before this was noted here).
 5. **The feed** orders candidates by taste score and closeness to an
    interest, gives every fifth place to something less certain, drawn
    from the lower half - a new draw at every Refresh, the same one in
-   between - so that it does not close in on itself, and, with the CLIP
-   add-on, leaves out copies of what you keep (CLIP cosine ≥ 0.95).
+   between - so that it does not close in on itself, and leaves out
+   copies of what you keep and of other suggestions (above).
 6. **More like this** gives the nearest pictures (by look with the add-on,
    by tags without), pictures exactly as near in a drawn order. Every fifth
    place goes to a picture further away that shares at least a quarter of
