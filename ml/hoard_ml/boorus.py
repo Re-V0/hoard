@@ -41,6 +41,11 @@ PREVIEW_SIZE = 360
 MAX_PAGES = 4
 # Sites asked side by side; B.LAIR_QT's list has 13, and users add more.
 MAX_SITES_AT_ONCE = 24
+# A small picture comes in seconds or not at all.
+PREVIEW_TIMEOUT = 15
+# A site failing this many times in a row is left for this fetch: Ponybooru
+# once timed out on 65 pictures in a row, half an hour for nothing.
+GIVE_UP_AFTER = 3
 
 # Tags on a large share of all posts describe nothing in particular.
 TOO_COMMON = 1_500_000
@@ -81,14 +86,14 @@ def limiter_for(url: str, kind: str) -> Polite:
         return _per_host[key]
 
 
-def get(url: str, limiter: Polite, headers: dict | None = None) -> bytes:
+def get(url: str, limiter: Polite, headers: dict | None = None, timeout: float = 30) -> bytes:
     """A page or a file. Any failure on the way - a refused connection, a
     timeout, an answer cut off half-way (http.client.IncompleteRead, which is
     not an OSError) - comes out as an OSError, which every caller handles."""
     limiter.wait()
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.read()
     except http.client.HTTPException as error:
         raise OSError(f"{urllib.parse.urlparse(url).hostname}: {type(error).__name__}") from error
@@ -209,7 +214,7 @@ def save_preview(url: str, source: str, post_id: str, headers: dict | None = Non
     target_dir.mkdir(parents=True, exist_ok=True)
     target = target_dir / f"{file_stem(source, post_id).lower()}.jpg"
     if not target.exists():
-        data = get(url, limiter_for(url, "images"), headers)
+        data = get(url, limiter_for(url, "images"), headers, timeout=PREVIEW_TIMEOUT)
         with Image.open(io.BytesIO(data)) as image:
             image.seek(0)
             picture = image.convert("RGB")
@@ -343,7 +348,18 @@ def _collect(source, site_searches, per_query, ratings, blacklist, known, log):
     def fetch(url, extra_headers):
         return get(url, limiter_for(url, "api"), {**headers, **extra_headers})
 
+    failures = 0  # in a row
+
+    def failed(what, error):
+        nonlocal failures
+        failures += 1
+        log(f"  {source.name}: {what} failed: {error}")
+        if failures == GIVE_UP_AFTER:
+            log(f"  {source.name}: {GIVE_UP_AFTER} failures in a row - left for this time")
+
     for search in site_searches:
+        if failures >= GIVE_UP_AFTER:
+            break
         tag = " ".join(search)
         # Further pages while the first ones hold only what is known:
         # "Find new" again finds new pictures, not the same ones.
@@ -352,21 +368,25 @@ def _collect(source, site_searches, per_query, ratings, blacklist, known, log):
             try:
                 posts = sites.search(source, search, page, per_query, fetch)
             except (OSError, ValueError, sites.SourceError) as error:
-                log(f"  {source.name}, {tag}: {error}")
+                failed(f"searching {tag}", error)
                 break
+            failures = 0
             found += len(posts)
             for post in posts:
+                if failures >= GIVE_UP_AFTER:
+                    break
                 if post.id in known or not acceptable(post, ratings, blacklist):
                     continue
                 try:
                     thumb, width, height = save_preview(post.preview_url, source.name, post.id, headers)
                 except (OSError, ValueError, Image.DecompressionBombError) as error:
-                    log(f"  {source.name}: picture of {post.id} failed: {error}")
+                    failed(f"picture of {post.id}", error)
                     continue
+                failures = 0
                 known.add(post.id)
                 found_posts.append((post, thumb, width, height))
                 new += 1
-            if new >= per_query // 2 or len(posts) < per_query:
+            if failures >= GIVE_UP_AFTER or new >= per_query // 2 or len(posts) < per_query:
                 break
         log(f"  {source.name}, {tag}: {found} found, {new} new")
     return source, found_posts
