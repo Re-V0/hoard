@@ -563,7 +563,7 @@ void MainWindow::chooseLanguage(const QString &code)
     if (Library::effectiveLanguage() == before)
         return;
     // A new window would end what Python is doing for this one.
-    if (m_python || !m_queue.isEmpty()) {
+    if (pythonBusy()) {
         m_languagePending = true;
         statusBar()->showMessage(tr("The language changes when the current task is done."));
         return;
@@ -1296,15 +1296,52 @@ void MainWindow::runPython(const QList<QStringList> &commands, bool showLog)
         runJob({arguments, {}});
 }
 
+MainWindow::Lane MainWindow::laneFor(const QStringList &arguments)
+{
+    const QString command = arguments.value(0);
+    return command == QLatin1String("save") || command == QLatin1String("original")
+            || command == QLatin1String("fetch-vocab")
+        ? Quick
+        : Long;
+}
+
+bool MainWindow::pythonBusy() const
+{
+    for (const PythonLane &lane : m_lanes) {
+        if (lane.process || !lane.queue.isEmpty())
+            return true;
+    }
+    return false;
+}
+
 void MainWindow::runJob(const Job &job)
 {
     if (pythonHook) {
         pythonHook({job.arguments});
         return;
     }
-    m_queue.append(job);
-    if (!m_python)
-        runNext();
+    const int lane = laneFor(job.arguments);
+    m_lanes[lane].queue.append(job);
+    if (!m_lanes[lane].process)
+        runNext(lane);
+}
+
+MainWindow::~MainWindow()
+{
+    for (PythonLane &lane : m_lanes) {
+        lane.queue.clear();
+        if (QProcess *process = lane.process) {
+            lane.process = nullptr;
+            disconnect(process, nullptr, this, nullptr);
+            process->kill();
+            process->waitForFinished(3000);
+        }
+    }
+    if (m_describer) {
+        disconnect(m_describer, nullptr, this, nullptr);
+        m_describer->kill();
+        m_describer->waitForFinished(3000);
+    }
 }
 
 QProcessEnvironment MainWindow::pythonEnvironment() const
@@ -1317,48 +1354,51 @@ QProcessEnvironment MainWindow::pythonEnvironment() const
     return env;
 }
 
-void MainWindow::runNext()
+void MainWindow::runNext(int laneIndex)
 {
-    if (m_queue.isEmpty()) {
+    PythonLane &lane = m_lanes[laneIndex];
+    if (lane.queue.isEmpty()) {
         // What ran changed what the view would hold, or only details of it.
-        if (m_refreshAfter)
+        if (lane.refreshAfter)
             refresh(false);
         else
             reload();
-        m_refreshAfter = false;
-        if (m_languagePending) {
+        lane.refreshAfter = false;
+        if (m_languagePending && !pythonBusy()) {
             m_languagePending = false;
             QTimer::singleShot(0, this, &MainWindow::languageChanged);
         }
         return;
     }
-    const Job job = m_queue.takeFirst();
+    const Job job = lane.queue.takeFirst();
     if (!keepsTheView(job.arguments))
-        m_refreshAfter = true;
-    m_output.clear();
-    m_python = new QProcess(this);
-    m_python->setWorkingDirectory(Library::mlDirectory());
-    m_python->setProcessChannelMode(QProcess::MergedChannels);
-    m_python->setProcessEnvironment(pythonEnvironment());
-    connect(m_python, &QProcess::readyRead, this, [this]() {
-        const QString text = QString::fromUtf8(m_python->readAll());
-        m_output += text;
+        lane.refreshAfter = true;
+    lane.output.clear();
+    QProcess *process = new QProcess(this);
+    lane.process = process;
+    process->setWorkingDirectory(Library::mlDirectory());
+    process->setProcessChannelMode(QProcess::MergedChannels);
+    process->setProcessEnvironment(pythonEnvironment());
+    connect(process, &QProcess::readyRead, this, [this, process, laneIndex]() {
+        const QString text = QString::fromUtf8(process->readAll());
+        m_lanes[laneIndex].output += text;
         m_log->appendPlainText(text.trimmed());
     });
-    connect(m_python, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart)
-            m_log->appendPlainText(tr("python3 could not be started: %1").arg(m_python->errorString()));
+            m_log->appendPlainText(tr("python3 could not be started: %1").arg(process->errorString()));
     });
-    connect(m_python, &QProcess::finished, this, [this, job](int code, QProcess::ExitStatus status) {
-        m_python->deleteLater();
-        m_python = nullptr;
+    connect(process, &QProcess::finished, this, [this, process, job, laneIndex](int code, QProcess::ExitStatus status) {
+        PythonLane &done = m_lanes[laneIndex];
+        process->deleteLater();
+        done.process = nullptr;
         const bool ok = status == QProcess::NormalExit && code == 0;
         const QString command = job.arguments.value(0);
         if (job.done) {
-            job.done(ok, m_output);
+            job.done(ok, done.output);
         } else if (!ok) {
             statusBar()->showMessage(tr("“%1” failed - details in the ML log.").arg(command));
-        } else if (m_queue.isEmpty()) {
+        } else if (done.queue.isEmpty() && !pythonBusy()) {
             statusBar()->showMessage(tr("Done."), 4000);
         }
         if (!ok) {
@@ -1368,18 +1408,17 @@ void MainWindow::runNext()
             // not, nor the optional ones: without PyTorch "embed" fails, and
             // "train" still has the tags; without Danbooru "learn-tags"
             // fails, and "fetch" still has the sites.
-            const QString step = job.arguments.value(0);
-            const bool optional = step == QLatin1String("embed") || step == QLatin1String("learn-tags");
+            const bool optional = command == QLatin1String("embed") || command == QLatin1String("learn-tags");
             if (!keepsTheView(job.arguments) && !optional) {
-                m_queue.erase(std::remove_if(m_queue.begin(), m_queue.end(),
-                                             [](const Job &waiting) { return !keepsTheView(waiting.arguments); }),
-                              m_queue.end());
+                done.queue.erase(std::remove_if(done.queue.begin(), done.queue.end(),
+                                                [](const Job &waiting) { return !keepsTheView(waiting.arguments); }),
+                                 done.queue.end());
             }
         }
-        runNext();
+        runNext(laneIndex);
     });
     m_log->appendPlainText(QStringLiteral("$ python3 -m hoard_ml ") + job.arguments.join(QLatin1Char(' ')));
     if (!keepsTheView(job.arguments))
         statusBar()->showMessage(tr("Python: %1…").arg(job.arguments.value(0)));
-    m_python->start(QStringLiteral("python3"), QStringList{QStringLiteral("-m"), QStringLiteral("hoard_ml")} + job.arguments);
+    process->start(QStringLiteral("python3"), QStringList{QStringLiteral("-m"), QStringLiteral("hoard_ml")} + job.arguments);
 }

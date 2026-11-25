@@ -13,6 +13,7 @@ for each site, an honest User-Agent, and only a small picture of each post -
 never the file itself, unless the user saves or copies it.
 """
 
+import http.client
 import io
 import json
 import math
@@ -33,7 +34,7 @@ from . import sources as sites
 
 SITE = "Danbooru"
 BASE = "https://danbooru.donmai.us"
-USER_AGENT = "hoard/0.7.2 (personal prototype)"
+USER_AGENT = "hoard/0.7.3 (personal prototype)"
 SKIPPED_EXTENSIONS = {"mp4", "webm", "zip", "swf", "mkv", "mov"}
 PREVIEW_SIZE = 360
 # How deep one search goes when the first pages hold nothing new.
@@ -81,10 +82,16 @@ def limiter_for(url: str, kind: str) -> Polite:
 
 
 def get(url: str, limiter: Polite, headers: dict | None = None) -> bytes:
+    """A page or a file. Any failure on the way - a refused connection, a
+    timeout, an answer cut off half-way (http.client.IncompleteRead, which is
+    not an OSError) - comes out as an OSError, which every caller handles."""
     limiter.wait()
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        return response.read()
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.read()
+    except http.client.HTTPException as error:
+        raise OSError(f"{urllib.parse.urlparse(url).hostname}: {type(error).__name__}") from error
 
 
 def tag_counts(names: list[str], log=None) -> dict[str, int]:
@@ -302,7 +309,12 @@ def _fetch(db, searches, per_query, ratings, blacklist_for, chosen, log, searche
         futures = [pool.submit(_collect, source, site_searches, per_query, ratings, blacklist, known, say)
                    for source, site_searches, blacklist, known in jobs]
         for future in as_completed(futures):
-            source, found = future.result()
+            # One site failing in a way nobody foresaw costs that site only.
+            try:
+                source, found = future.result()
+            except Exception as error:  # noqa: BLE001 - logged, the rest goes on
+                log(f"a site failed: {type(error).__name__}: {error}")
+                continue
             for post, thumb, width, height in found:
                 h = file_hash(post.file_url, post.preview_url)
                 if h and h in hashes:

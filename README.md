@@ -143,6 +143,10 @@ cmake -S . -B build -G Ninja && cmake --build build
 ./build/hoard
 ```
 
+Python runs in two lanes: the long jobs (import, fetch, embed, train) one
+after another, and beside them the quick ones (saving, fetching an original
+to copy), so that a save does not wait for a fetch of minutes.
+
 The first start imports the library and trains. After that **Find new**
 runs import, learn-tags, fetch (embed, with the add-on) and train in a row;
 **Learn again** only trains. The same by hand, from `ml/`:

@@ -938,6 +938,36 @@ class FetchingFaster(TempEnv):
         self.assertEqual(len(rows), 2)
         self.assertIn(("Two", "8"), [tuple(r) for r in rows])
 
+    def test_a_cut_off_answer_is_an_oserror_and_costs_one_site_only(self):
+        import http.client
+
+        class Cut:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                raise http.client.IncompleteRead(b"x", 10)
+
+        with mock.patch("urllib.request.urlopen", return_value=Cut()), self.assertRaises(OSError):
+            boorus.get("https://one.example/x", boorus.Polite(0))
+        good = sources.Source("Good", "danbooru", "https://good.example")
+        bad = sources.Source("Bad", "danbooru", "https://bad.example")
+
+        def collect(source, *args):
+            if source.name == "Bad":
+                raise RuntimeError("something nobody foresaw")
+            return source, [(sources.Post("9", ["cat"], file_url="https://x/9.png"), self.image_file("t9.jpg"), 9, 9)]
+
+        lines = []
+        with mock.patch.object(boorus, "_collect", side_effect=collect):
+            added = boorus.fetch_candidates(self.db, 0, 20, {"g"}, lambda _: set(), [good, bad], log=lines.append,
+                                            searches=[["cat"]])
+        self.assertEqual(added, 1, "the good site's pictures are kept")
+        self.assertTrue(any("a site failed" in line for line in lines))
+
     def test_copies_are_marked_by_look_or_by_hash(self):
         rng = np.random.default_rng(1)
         base = pindb.normalized(rng.normal(size=(3, 16)))
