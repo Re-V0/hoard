@@ -507,7 +507,7 @@ class TagNetwork(TempEnv):
                                    {"tag": {"name": "hat"}, "cosine_similarity": 1.0}, {"tag": {}}]}
         calls = []
 
-        def fake_get(url, limiter, headers=None):
+        def fake_get(url, limiter, headers=None, timeout=30):
             calls.append(url)
             return json.dumps(answer if "query=hat" in url else {"related_tags": []}).encode()
 
@@ -839,7 +839,7 @@ class Booru(TempEnv):
         self.assertEqual(parse(post(7)).preview_url, "https://cdn/360/7.jpg")
 
     def fake_site(self, answers, requested):
-        def fake_get(url, limiter, headers=None):
+        def fake_get(url, limiter, headers=None, timeout=30):
             requested.append(url)
             if "/tags.json" in url:
                 return json.dumps(answers["tags.json"]).encode()
@@ -890,7 +890,7 @@ class FetchingFaster(TempEnv):
     def test_tag_counts_are_kept_and_a_failed_part_skipped(self):
         calls = []
 
-        def fake_get(url, limiter, headers=None):
+        def fake_get(url, limiter, headers=None, timeout=30):
             calls.append(url)
             if "b%2C" in url or "b," in urllib.parse.unquote(url):
                 raise OSError("timed out")
@@ -924,7 +924,7 @@ class FetchingFaster(TempEnv):
         answers = {"one.example": [post_with(5, "a" * 32), post_with(6, "0123456789abcdef0123456789abcdef")],
                    "two.example": [post_with(7, "a" * 32), post_with(8, "b" * 32)]}
 
-        def fake_get(url, limiter, headers=None):
+        def fake_get(url, limiter, headers=None, timeout=30):
             host = urllib.parse.urlparse(url).hostname
             if host in answers:
                 return json.dumps(answers[host] if "page=1" in url else []).encode()
@@ -967,6 +967,32 @@ class FetchingFaster(TempEnv):
                                             searches=[["cat"]])
         self.assertEqual(added, 1, "the good site's pictures are kept")
         self.assertTrue(any("a site failed" in line for line in lines))
+
+    def test_a_site_that_keeps_failing_is_left_for_this_time(self):
+        site = sources.Source("Slow", "danbooru", "https://slow.example")
+        tries = []
+
+        def fake_get(url, limiter, headers=None, timeout=30):
+            if "/posts.json" in url:
+                return json.dumps([post(i, "cat") for i in range(1, 21)] if "page=1" in url else []).encode()
+            tries.append(url)
+            raise OSError("timed out")
+
+        lines = []
+        with mock.patch.object(boorus, "get", fake_get):
+            _, found = boorus._collect(site, [["cat"], ["dog"]], 20, {"g"}, set(), set(), lines.append)
+        self.assertEqual(found, [])
+        self.assertEqual(len(tries), boorus.GIVE_UP_AFTER, "three pictures tried, not twenty")
+        self.assertTrue(any("left for this time" in line for line in lines))
+
+    def test_the_large_network_is_decomposed_quickly_and_alike(self):
+        rng = np.random.default_rng(0)
+        a = rng.normal(size=(1500, 40))
+        matrix = a @ a.T  # symmetric, rank 40
+        values, vectors = tagnet.top_eigen(matrix, 10)
+        exact = np.sort(np.linalg.eigvalsh(matrix))[::-1][:10]
+        self.assertTrue(np.allclose(values, exact, rtol=1e-6), "the randomised way finds the same top eigenvalues")
+        self.assertTrue(np.allclose(matrix @ vectors[:, 0], values[0] * vectors[:, 0], atol=1e-6 * values[0]))
 
     def test_copies_are_marked_by_look_or_by_hash(self):
         rng = np.random.default_rng(1)

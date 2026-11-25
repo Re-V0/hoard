@@ -114,15 +114,37 @@ def build(documents: list[list[str]], dim: int = 64, min_count: int = 2,
     # largest positive eigenvalues, give vectors whose dot products rebuild
     # it best. (An SVD would treat negative eigenvalues as positive and set
     # unrelated tags side by side.)
-    values, eigenvectors = np.linalg.eigh(ppmi)
-    order = np.argsort(values)[::-1]
-    keep = [i for i in order[:min(dim, size - 1)] if values[i] > 1e-9]
-    if not keep:
+    values, eigenvectors = top_eigen(ppmi, min(dim, size - 1))
+    keep = values > 1e-9
+    if not keep.any():
         return None
     vectors = eigenvectors[:, keep] * np.sqrt(values[keep])
     norms = np.linalg.norm(vectors, axis=1, keepdims=True)
     vectors = vectors / np.maximum(norms, 1e-12)
     return TagNet(tags, vectors.astype(np.float32), np.array([counts.get(t, 0) for t in tags], dtype=np.float32))
+
+
+def top_eigen(matrix: np.ndarray, count: int, oversample: int = 64, rounds: int = 8,
+              seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """The `count` largest eigenvalues of a symmetric matrix and their
+    vectors, largest first. A small matrix is decomposed whole; a large one
+    (thousands of tags: the whole decomposition grows with the cube, two
+    minutes for 5000) by a randomised range finder with a few rounds of
+    power iteration (Halko, Martinsson, Tropp), which costs a few products
+    with the matrix: 11 s for 5363 tags instead of 117, its related tags
+    the exact ones' about seven times in ten (the rest near-ties)."""
+    size = matrix.shape[0]
+    if size <= 1200:
+        values, vectors = np.linalg.eigh(matrix)
+        order = np.argsort(values)[::-1][:count]
+        return values[order], vectors[:, order]
+    rng = np.random.default_rng(seed)
+    basis, _ = np.linalg.qr(matrix @ rng.standard_normal((size, count + oversample)))
+    for _ in range(rounds):
+        basis, _ = np.linalg.qr(matrix @ basis)
+    small_values, small_vectors = np.linalg.eigh(basis.T @ matrix @ basis)
+    order = np.argsort(small_values)[::-1][:count]
+    return small_values[order], basis @ small_vectors[:, order]
 
 
 def _ppmi(cooc: np.ndarray, smoothing: float = 0.75) -> np.ndarray:
