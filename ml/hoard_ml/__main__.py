@@ -265,14 +265,14 @@ def cmd_learn_tags(args, db):
     from . import boorus, tagnet
     kept = [t.split() for (t,) in db.execute(
         "SELECT CASE WHEN tags != '' THEN tags ELSE guessed_tags END FROM images WHERE kind = 'library'") if t]
-    names = sorted({t for doc in kept for t in doc if tagnet.usable(t)})
+    seen = Counter(t for doc in kept for t in set(doc) if tagnet.usable(t))
+    names = sorted(t for t, n in seen.items() if n >= 2)
     if not names:
         print("nothing kept has tags yet; import the library first")
         return
-    try:
-        counts = boorus.tag_counts(names)
-    except OSError as error:
-        print(f"Danbooru could not be asked: {error}")
+    counts = boorus.cached_tag_counts(db, names)
+    if not counts:
+        print("Danbooru could not be asked; next time")
         return
     own = {t.lower() for t in args.block or []}
     seeds = boorus.distinctive_tags(kept, counts, library.blairqt_blacklist("") | own, args.tags)
@@ -318,11 +318,64 @@ def cmd_train(args, db):
         guess_missing_tags(db, pindb.CLIP_MODEL)
     pictures = tagnet.write_tag_space(db, pindb.TAG_MODEL)
     print(f"{pictures} pictures in tag space")
+    copies = mark_duplicates(db)
+    if copies:
+        print(f"{copies} suggestions are the same picture as another (from another site): left out")
     train_taste(db, pindb.TAG_MODEL)
     # Taste on CLIP's vectors (HOARD before 0.6) is not read any more.
     db.execute("DELETE FROM taste WHERE model != ?", (pindb.TAG_MODEL,))
     db.execute("DELETE FROM clusters WHERE model != ?", (pindb.TAG_MODEL,))
     db.commit()
+
+
+DUPLICATE_LIKENESS = 0.95
+
+
+def mark_duplicates(db) -> int:
+    """Suggestions that are the same picture as one kept or an earlier
+    suggestion - the same post copied from site to site - get duplicate_of.
+    With CLIP's vectors by look (cosine >= 0.95), without them by the hash
+    most boorus name files by. What is kept or liked comes first, then the
+    oldest suggestion."""
+    from . import boorus
+    db.execute("UPDATE images SET duplicate_of = NULL")
+    rows = db.execute(
+        "SELECT images.id, images.kind, COALESCE(feedback.verdict, 0), images.file_url, images.local_path"
+        " FROM images LEFT JOIN feedback ON feedback.image_id = images.id").fetchall()
+    order = sorted(rows, key=lambda r: (r[1] != "library", r[2] != 1, r[0]))
+    rank = {r[0]: i for i, r in enumerate(order)}
+    marks = {}
+    if pindb.has_vectors(db, pindb.CLIP_MODEL):
+        ids, x = pindb.vectors(db, pindb.CLIP_MODEL)
+        ids = sorted(ids, key=rank.get) if ids else []
+        if ids:
+            by_id = dict(zip(*pindb.vectors(db, pindb.CLIP_MODEL)))
+            x = np.stack([by_id[i] for i in ids])
+            kinds = {r[0]: r[1] for r in rows}
+            originals = np.zeros(len(ids), dtype=bool)
+            for k, image_id in enumerate(ids):
+                if k and kinds[image_id] == "candidate":
+                    earlier = np.flatnonzero(originals[:k])
+                    if len(earlier):
+                        likeness = x[earlier] @ x[k]
+                        best = int(np.argmax(likeness))
+                        if likeness[best] >= DUPLICATE_LIKENESS:
+                            marks[image_id] = ids[earlier[best]]
+                            continue
+                originals[k] = True
+    else:
+        first = {}
+        for image_id, kind, _, file_url, local_path in order:
+            h = boorus.file_hash(file_url, local_path)
+            if not h:
+                continue
+            if h in first and kind == "candidate":
+                marks[image_id] = first[h]
+            else:
+                first.setdefault(h, image_id)
+    db.executemany("UPDATE images SET duplicate_of = ? WHERE id = ?", [(o, i) for i, o in marks.items()])
+    db.commit()
+    return len(marks)
 
 
 def train_taste(db, model_name: str):

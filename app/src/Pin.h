@@ -25,6 +25,9 @@ struct Pin {
     QString tags;
     // For a picture without tags: guessed from its neighbours (tagnet.py).
     QString guessedTags;
+    // A suggestion that is the same picture as another one (another site's
+    // copy): the id of that one, else 0. Left off the board.
+    qint64 duplicateOf = 0;
     QString rating;
     int width = 0;
     int height = 0;
@@ -36,6 +39,7 @@ struct Pin {
     int verdict = 0;
 
     bool isLibrary() const { return kind == QLatin1String("library"); }
+    bool isCopy() const { return duplicateOf != 0 && !isLibrary(); }
     // What to draw: the file itself, or the cached preview.
     QString imagePath() const { return localPath.isEmpty() ? thumbPath : localPath; }
 };

@@ -71,7 +71,7 @@ class Database(TempEnv):
 
     def test_schema_applies_again(self):
         pindb.connect().close()
-        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 4)
+        self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 5)
 
     def test_a_first_version_file_gets_the_new_columns(self):
         old = self.dir / "old.sqlite3"
@@ -886,6 +886,82 @@ class Booru(TempEnv):
         self.assertTrue(any("page=2" in u for u in requested))
 
 
+class FetchingFaster(TempEnv):
+    def test_tag_counts_are_kept_and_a_failed_part_skipped(self):
+        calls = []
+
+        def fake_get(url, limiter, headers=None):
+            calls.append(url)
+            if "b%2C" in url or "b," in urllib.parse.unquote(url):
+                raise OSError("timed out")
+            return json.dumps([{"name": "a", "post_count": 10}]).encode()
+
+        with mock.patch.object(boorus, "get", fake_get), mock.patch.object(boorus, "tag_counts",
+                wraps=lambda names, log=None: {**{n: 0 for n in names}, "a": 10}) as asked:
+            first = boorus.cached_tag_counts(self.db, ["a", "zz"], log=lambda _: None)
+            again = boorus.cached_tag_counts(self.db, ["a", "zz"], log=lambda _: None)
+        self.assertEqual(first, {"a": 10}, "a tag Danbooru does not know counts as unknown")
+        self.assertEqual(again, first)
+        self.assertEqual(asked.call_count, 1, "asked once, then kept")
+        with mock.patch.object(boorus, "get", side_effect=[OSError("timed out"),
+                                                           json.dumps([{"name": "t100", "post_count": 3}]).encode()]):
+            counts = boorus.tag_counts([f"t{i:03}" for i in range(150)])
+        self.assertEqual(counts.get("t100"), 3, "the second part still counts")
+        self.assertNotIn("t000", counts, "the failed part is left out, not zeroed")
+
+    def test_sites_side_by_side_and_known_files_skipped(self):
+        pindb.add_image(self.db, kind="candidate", source="Danbooru", post_id="1", thumb_path="/t.jpg",
+                        file_url="https://cdn/0123456789abcdef0123456789abcdef.jpg")
+        self.db.commit()
+        one = sources.Source("One", "danbooru", "https://one.example")
+        two = sources.Source("Two", "danbooru", "https://two.example")
+
+        def post_with(post_id, digest):
+            p = post(post_id, "cat")
+            p["file_url"] = f"https://cdn/{digest}.jpg"
+            return p
+
+        answers = {"one.example": [post_with(5, "a" * 32), post_with(6, "0123456789abcdef0123456789abcdef")],
+                   "two.example": [post_with(7, "a" * 32), post_with(8, "b" * 32)]}
+
+        def fake_get(url, limiter, headers=None):
+            host = urllib.parse.urlparse(url).hostname
+            if host in answers:
+                return json.dumps(answers[host] if "page=1" in url else []).encode()
+            return jpeg()
+
+        with mock.patch.object(boorus, "get", fake_get):
+            added = boorus.fetch_candidates(self.db, 0, 20, {"g"}, lambda _: set(), [one, two],
+                                            log=lambda _: None, searches=[["cat"]])
+        rows = sorted(tuple(r) for r in self.db.execute("SELECT source, post_id FROM images WHERE kind = 'candidate' AND source != 'Danbooru'"))
+        self.assertEqual(added, 2, "the file seen on Danbooru and the one both sites have come once")
+        self.assertEqual(len(rows), 2)
+        self.assertIn(("Two", "8"), [tuple(r) for r in rows])
+
+    def test_copies_are_marked_by_look_or_by_hash(self):
+        rng = np.random.default_rng(1)
+        base = pindb.normalized(rng.normal(size=(3, 16)))
+        near = pindb.normalized(base[0] + 0.01 * rng.normal(size=16))
+        kept = pindb.add_image(self.db, kind="library", source="S", post_id="k", local_path="/k.png")
+        first = pindb.add_image(self.db, kind="candidate", source="A", post_id="1", thumb_path="/1.jpg")
+        copy = pindb.add_image(self.db, kind="candidate", source="B", post_id="2", thumb_path="/2.jpg")
+        other = pindb.add_image(self.db, kind="candidate", source="C", post_id="3", thumb_path="/3.jpg")
+        for image_id, v in ((kept, base[1]), (first, base[0]), (copy, near), (other, base[2])):
+            self.db.execute("INSERT INTO embeddings VALUES (?, ?, ?)", (image_id, pindb.CLIP_MODEL, pindb.to_blob(v)))
+        self.db.commit()
+        self.assertEqual(cli.mark_duplicates(self.db), 1)
+        marks = dict(self.db.execute("SELECT id, duplicate_of FROM images"))
+        self.assertEqual(marks[copy], first, "the later of two the same is the copy")
+        self.assertIsNone(marks[other])
+        self.db.execute("DELETE FROM embeddings")
+        self.db.execute("UPDATE images SET file_url = 'https://x/' || ? || '.png' WHERE id IN (?, ?)",
+                        ("c" * 32, first, other))
+        self.db.commit()
+        self.assertEqual(cli.mark_duplicates(self.db), 1)
+        self.assertEqual(dict(self.db.execute("SELECT id, duplicate_of FROM images"))[other], first,
+                         "without CLIP, by the file's hash")
+
+
 class Sites(TempEnv):
     def test_the_three_lists_and_a_later_one_wins(self):
         builtin = self.dir / "sources.json"
@@ -982,6 +1058,23 @@ class Sites(TempEnv):
         self.assertEqual(posts[1].file_url, "https://x.booru.org/images/7/d.png")
         self.assertIn("pid=40", sources._request(html, ["cat"], 3, 99)[0])
         self.assertIn("tags=all", sources._request(html, [], 1, 20)[0])
+
+    def test_e621_as_it_answers_since_late_2026(self):
+        e6 = sources.Source("e926", "e621", "https://e926.net")
+        answer = [{"id": 5, "rating": "s", "tags": ["hat", "fox"], "flags": {"deleted": False},
+                   "stats": {"score": {"up": 3, "down": 0, "total": 3}}, "sources": ["https://x/1"],
+                   "files": {"meta": {"ext": "jpg"},
+                             "original": {"width": 4096, "height": 2083, "url": "https://s/o.jpg"},
+                             "preview": {"width": 503, "height": 256, "jpg": "https://s/p.jpg"},
+                             "sample": {"width": 1671, "height": 850, "jpg": "https://s/s.jpg"}}},
+                  {"id": 6, "rating": "s", "tags": ["cat"], "files": {
+                      "original": {"url": "https://s/o6.png"}, "preview": {"width": 150, "height": 100, "jpg": "https://s/p6.jpg"},
+                      "sample": {"jpg": "https://s/s6.jpg"}}}]
+        first, second = sources.parse(e6, json.dumps(answer).encode())
+        self.assertEqual((first.tags, first.score, first.width, first.file_url), (["hat", "fox"], 3, 4096, "https://s/o.jpg"))
+        self.assertEqual(first.preview_url, "https://s/p.jpg", "the small picture, big enough for the board")
+        self.assertEqual(second.preview_url, "https://s/s6.jpg", "a too small one gives way to the sample")
+        self.assertEqual(second.ext, "png")
 
     def test_a_blairqt_plugin_works(self):
         plugin = self.dir / "plugin.py"

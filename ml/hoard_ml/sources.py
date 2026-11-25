@@ -238,14 +238,33 @@ def _moebooru(o: dict, base: str) -> Post:
 
 
 def _e621(o: dict, base: str) -> Post:
-    tags = [t for group in (o.get("tags") or {}).values() if isinstance(group, list) for t in group]
-    file, sample, preview = o.get("file") or {}, o.get("sample") or {}, o.get("preview") or {}
+    """e621's posts, in both its answers: the one B.LAIR_QT was written for
+    ({"posts": [...]}, "file"/"preview"/"sample", tags by category) and the
+    one it gives since late 2026 (a bare list, "files" with "original",
+    "preview" and "sample", tags as one list, the score under "stats")."""
+    raw_tags = o.get("tags") or []
+    if isinstance(raw_tags, dict):
+        tags = [t for group in raw_tags.values() if isinstance(group, list) for t in group]
+    else:
+        tags = [t for t in raw_tags if isinstance(t, str)]
+    files = o.get("files") or {}
+    original = files.get("original") or o.get("file") or {}
+    preview = files.get("preview") or o.get("preview") or {}
+    sample = files.get("sample") or o.get("sample") or {}
+
+    def address(part: dict) -> str:
+        return part.get("url") or part.get("jpg") or part.get("webp") or ""
+
+    # The small picture when it is big enough for the board, else the sample.
+    small = address(preview) if max(int(preview.get("width") or 0), int(preview.get("height") or 0)) >= 360 else ""
+    score = (o.get("stats") or {}).get("score") or o.get("score") or {}
     sources = o.get("sources") or []
     return Post(id=str(o.get("id", "")), tags=tags, rating=rating(o.get("rating")),
-                score=int((o.get("score") or {}).get("total") or 0), width=int(file.get("width") or 0),
-                height=int(file.get("height") or 0), preview_url=sample.get("url") or preview.get("url") or "",
-                file_url=file.get("url") or "", source_url=sources[0] if sources else "",
-                post_url=f"{base}/posts/{o.get('id')}", extra={"deleted": bool((o.get("flags") or {}).get("deleted"))})
+                score=int(score.get("total") or 0) if isinstance(score, dict) else int(score or 0),
+                width=int(original.get("width") or 0), height=int(original.get("height") or 0),
+                preview_url=small or address(sample) or address(preview), file_url=address(original),
+                source_url=sources[0] if sources else "", post_url=f"{base}/posts/{o.get('id')}",
+                extra={"deleted": bool((o.get("flags") or {}).get("deleted"))})
 
 
 _PHILOMENA_RATINGS = {"safe": "g", "suggestive": "s", "questionable": "q", "explicit": "e",
@@ -366,7 +385,8 @@ def parse(source: Source, body: bytes) -> list[Post]:
     if source.flavor == "moebooru":
         return [_moebooru(o, base) for o in data]
     if source.flavor == "e621":
-        return [_e621(o, base) for o in data.get("posts", [])]
+        posts = data if isinstance(data, list) else data.get("posts", [])
+        return [_e621(o, base) for o in posts if isinstance(o, dict)]
     if source.flavor == "philomena":
         return [_philomena(o, base) for o in data.get("images", [])]
     if source.flavor == "szurubooru":

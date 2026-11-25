@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS images (
     file_url    TEXT,                   -- the original, for saving and copying
     meta        TEXT NOT NULL DEFAULT '{}',   -- JSON: score, source_url, ext, size of the original
     guessed_tags TEXT NOT NULL DEFAULT '',    -- for a picture without tags: guessed from its neighbours
+    duplicate_of INTEGER,                    -- a suggestion that is the same picture as this one
     UNIQUE (source, post_id),
     UNIQUE (local_path)
 );
@@ -93,6 +94,15 @@ CREATE TABLE IF NOT EXISTS related_tags (
     PRIMARY KEY (tag, other)
 );
 
+-- How many posts Danbooru has with a tag, asked once in a while: asking for
+-- a thousand tags takes Danbooru minutes.
+CREATE TABLE IF NOT EXISTS tag_counts (
+    tag         TEXT PRIMARY KEY,
+    count       INTEGER NOT NULL,       -- 0: Danbooru does not know it
+    fetched_at  TEXT NOT NULL
+);
+
 -- 2: images.file_url and images.meta; 3: taste.auc; 4: the tag tables and
--- images.guessed_tags. db.py and PinStore add columns to older files.
-PRAGMA user_version = 4;
+-- images.guessed_tags; 5: tag_counts and images.duplicate_of. db.py and
+-- PinStore add columns to older files.
+PRAGMA user_version = 5;

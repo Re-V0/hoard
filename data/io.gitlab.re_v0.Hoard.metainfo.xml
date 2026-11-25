@@ -34,6 +34,14 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.7.2" date="2026-11-25">
+      <description>
+        <p>Searching e621 and e926 works again (their answers changed). The same picture
+        copied from site to site is shown once. "Find new" asks every site at
+        once and keeps Danbooru's tag counts for a month, instead of taking
+        minutes for them each time.</p>
+      </description>
+    </release>
     <release version="0.7.1" date="2026-11-20">
       <description>
         <p>Pages are moved through as in B.LAIR_QT: Previous, a page box and
