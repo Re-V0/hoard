@@ -34,6 +34,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.7.5" date="2026-12-01">
+      <description>
+        <p>Packages for Arch, Debian, Ubuntu and Fedora.</p>
+      </description>
+    </release>
     <release version="0.7.4" date="2026-12-01">
       <description>
         <p>Safer towards the sites: a site's cookie and key go to that site

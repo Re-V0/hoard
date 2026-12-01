@@ -53,6 +53,10 @@ Requires PyTorch and a one-time 338 MB model download. CPU inference is supporte
 - Szurubooru
 - Custom Python plugins
 
+## Packages
+
+Arch, Debian 13, Ubuntu 24.04 and 26.04, Fedora 43 and 44: [Releases](https://github.com/Re-V0/hoard/releases).
+
 ## Build
 
 Dependencies:
