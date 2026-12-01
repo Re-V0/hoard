@@ -10,8 +10,8 @@
 PyTorch, on the CPU, in float32, without the clip package.
 
 CLIP turns an image into 512 numbers such that similar-looking images get
-similar numbers. Only the vision transformer is needed for that; the text
-half (search by description) is not here yet.
+similar numbers. This is the vision transformer; the text half (search by
+description) is in clip_text.py.
 
 The layers and the preprocessing follow CLIP's clip/model.py and clip.py
 (github.com/openai/CLIP, MIT); NOTICE.md says more, with what OpenAI's model
@@ -38,7 +38,7 @@ import torch
 from PIL import Image
 from torch import nn
 
-from . import paths
+from . import USER_AGENT, paths
 
 MODEL_NAME = "clip-vit-b32"
 MODEL_URL = ("https://openaipublic.azureedge.net/clip/models/"
@@ -149,7 +149,7 @@ def fetch_model(progress=print) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(".part")
     progress(f"downloading {MODEL_URL}")
-    request = urllib.request.Request(MODEL_URL, headers={"User-Agent": "hoard/0.1"})
+    request = urllib.request.Request(MODEL_URL, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=60) as response, open(partial, "wb") as out:
         total = int(response.headers.get("Content-Length", 0))
         done = 0

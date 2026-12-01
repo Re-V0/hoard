@@ -12,6 +12,7 @@ answers. Run from ml/:  python3 -I -m unittest discover -s tests"""
 import argparse
 import base64
 import gzip
+import http.server
 import io
 import json
 import os
@@ -19,6 +20,7 @@ import pickle
 import sqlite3
 import sys
 import tempfile
+import threading
 import urllib.parse
 import unittest
 import warnings
@@ -29,12 +31,22 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
-import torch
 from PIL import Image
 
 from hoard_ml import __main__ as cli
-from hoard_ml import boorus, clip_text, clip_vision, library, paths, saving, sources, tagnet, taste
+from hoard_ml import __version__, boorus, library, paths, saving, sources, tagnet, taste
 from hoard_ml import db as pindb
+
+# The CLIP add-on needs PyTorch and regex; HOARD and its other tests do not.
+try:
+    import torch
+    from hoard_ml import clip_vision
+except ImportError:
+    torch = clip_vision = None
+try:
+    from hoard_ml import clip_text
+except ImportError:
+    clip_text = None
 
 
 class TempEnv(unittest.TestCase):
@@ -44,7 +56,12 @@ class TempEnv(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
         self.env = mock.patch.dict(os.environ, {"HOARD_DB": str(self.dir / "hoard.sqlite3"),
-                                                "HOARD_CACHE": str(self.dir / "cache")})
+                                                "HOARD_CACHE": str(self.dir / "cache"),
+                                                # Nothing of the real HOARD or B.LAIR_QT.
+                                                "HOME": str(self.dir / "home"),
+                                                "XDG_DATA_HOME": str(self.dir / "data"),
+                                                "XDG_CONFIG_HOME": str(self.dir / "config"),
+                                                "HOST_XDG_DATA_HOME": "", "HOST_XDG_CONFIG_HOME": ""})
         self.env.start()
         self.db = pindb.connect()
 
@@ -182,6 +199,7 @@ class TasteModel(unittest.TestCase):
         self.assertEqual(taste.cluster_count(10_000), 8)
 
 
+@unittest.skipUnless(clip_vision, "the CLIP add-on needs PyTorch")
 class Vision(TempEnv):
     def test_preprocess_matches_clip(self):
         image = Image.new("RGB", (300, 150), (255, 128, 0))
@@ -325,6 +343,7 @@ class Vision(TempEnv):
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0], 2)
 
 
+@unittest.skipUnless(clip_text, "descriptions need PyTorch and regex")
 class Text(TempEnv):
     def fake_vocab(self):
         path = self.dir / "vocab.txt.gz"
@@ -491,10 +510,11 @@ class TagNetwork(TempEnv):
             tags = "" if i == 0 else " ".join(docs[0] if i < 12 else docs[1])
             image_id = pindb.add_image(self.db, kind="library" if i < 12 else "candidate", source="S", post_id=str(i),
                                        local_path=f"/p{i}.png" if i < 12 else None, tags=tags)
-            self.db.execute("INSERT INTO embeddings VALUES (?, ?, ?)", (image_id, clip_vision.MODEL_NAME, pindb.to_blob(vector)))
+            self.db.execute("INSERT INTO embeddings VALUES (?, ?, ?)", (image_id, pindb.CLIP_MODEL, pindb.to_blob(vector)))
         self.db.commit()
         with mock.patch("builtins.print"):
-            cli.train_tags(self.db, clip_vision.MODEL_NAME)
+            cli.train_tag_network(self.db)
+            cli.guess_missing_tags(self.db, pindb.CLIP_MODEL)
         net = tagnet.load(self.db)
         self.assertIn("tricorne", net.tags)
         guessed = self.db.execute("SELECT guessed_tags FROM images WHERE tags = ''").fetchone()[0]
@@ -634,7 +654,7 @@ class Saving(TempEnv):
         self.db.commit()
         self.calls = []
 
-    def fake_get(self, url, limiter):
+    def fake_get(self, url, limiter, headers=None):
         self.calls.append(url)
         if url.endswith("/posts/77.json"):
             return json.dumps({"id": 77, "file_url": "https://cdn/original/77.png", "file_ext": "png",
@@ -948,10 +968,12 @@ class FetchingFaster(TempEnv):
             def __exit__(self, *exc):
                 return False
 
-            def read(self):
+            headers = {}
+
+            def read(self, *_):
                 raise http.client.IncompleteRead(b"x", 10)
 
-        with mock.patch("urllib.request.urlopen", return_value=Cut()), self.assertRaises(OSError):
+        with mock.patch.object(boorus._opener, "open", return_value=Cut()), self.assertRaises(OSError):
             boorus.get("https://one.example/x", boorus.Polite(0))
         good = sources.Source("Good", "danbooru", "https://good.example")
         bad = sources.Source("Bad", "danbooru", "https://bad.example")
@@ -959,7 +981,7 @@ class FetchingFaster(TempEnv):
         def collect(source, *args):
             if source.name == "Bad":
                 raise RuntimeError("something nobody foresaw")
-            return source, [(sources.Post("9", ["cat"], file_url="https://x/9.png"), self.image_file("t9.jpg"), 9, 9)]
+            return [(sources.Post("9", ["cat"], file_url="https://x/9.png"), self.image_file("t9.jpg"), 9, 9)], {"cat"}
 
         lines = []
         with mock.patch.object(boorus, "_collect", side_effect=collect):
@@ -980,7 +1002,7 @@ class FetchingFaster(TempEnv):
 
         lines = []
         with mock.patch.object(boorus, "get", fake_get):
-            _, found = boorus._collect(site, [["cat"], ["dog"]], 20, {"g"}, set(), set(), lines.append)
+            found, _ = boorus._collect(site, [["cat"], ["dog"]], 20, {"g"}, set(), set(), lines.append)
         self.assertEqual(found, [])
         self.assertEqual(len(tries), boorus.GIVE_UP_AFTER, "three pictures tried, not twenty")
         self.assertTrue(any("left for this time" in line for line in lines))
@@ -1204,6 +1226,300 @@ class Training(TempEnv):
         v = vectors[1]
         self.assertAlmostEqual(float(np.linalg.norm(v)), 1.0, places=5)
         self.assertGreater(v[vocabulary.index("rare")], v[vocabulary.index("common")])
+
+
+class OnTheWeb(TempEnv):
+    """What the sites say is not to be trusted: they name the addresses."""
+
+    def serve(self, answer):
+        seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.path, dict(self.headers)))
+                answer(self)
+
+            def log_message(self, *_):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_port, seen
+
+    @staticmethod
+    def ok(handler, body=b"x"):
+        handler.send_response(200)
+        handler.send_header("Content-Length", str(len(body)))
+        handler.end_headers()
+        handler.wfile.write(body)
+
+    def test_only_web_addresses_are_read(self):
+        secret = self.dir / "secret.txt"
+        secret.write_text("mine")
+        for url in (secret.as_uri(), "ftp://host/x", "/etc/hostname", "data:,x", ""):
+            with self.assertRaises(OSError, msg=url):
+                saving.download(url, self.dir / "out.png")
+        self.assertFalse((self.dir / "out.png").exists())
+
+    def test_a_redirect_keeps_keys_and_cookies_at_home(self):
+        port, seen = self.serve(self.ok)
+        away, _ = self.serve(lambda h: (h.send_response(302), h.send_header("Location", f"http://localhost:{port}/x"),
+                                        h.end_headers()))
+        private = {"Authorization": "Token t", "Cookie": "c=1", "Accept": "a"}
+        self.assertEqual(boorus.get(f"http://127.0.0.1:{away}/", boorus.Polite(0), private), b"x")
+        self.assertNotIn("Authorization", seen[0][1])
+        self.assertNotIn("Cookie", seen[0][1])
+        self.assertEqual(seen[0][1].get("Accept"), "a", "the rest goes on")
+        home, seen = self.serve(lambda h: self.ok(h) if h.path == "/x" else
+                                (h.send_response(302), h.send_header("Location", "/x"), h.end_headers()))
+        boorus.get(f"http://127.0.0.1:{home}/", boorus.Polite(0), private)
+        self.assertEqual(seen[1][1].get("Authorization"), "Token t", "within the site it stays")
+        file, _ = self.serve(lambda h: (h.send_response(302), h.send_header("Location", "ftp://localhost/x"),
+                                        h.end_headers()))
+        with self.assertRaises(OSError):
+            boorus.get(f"http://127.0.0.1:{file}/", boorus.Polite(0))
+
+    def test_too_much_is_not_read(self):
+        declared, _ = self.serve(lambda h: self.ok(h, b"x" * 20))
+        open_ended, _ = self.serve(lambda h: (h.send_response(200), h.end_headers(), h.wfile.write(b"x" * 20)))
+        with mock.patch.object(boorus, "MAX_BYTES", 10):
+            for port in (declared, open_ended):
+                with self.assertRaises(OSError):
+                    boorus.get(f"http://127.0.0.1:{port}/", boorus.Polite(0))
+
+    def test_the_cookie_goes_to_the_site_alone(self):
+        site = sources.Source("S", "gelbooru", "https://www.site.example", cookie="c=1", user_agent="mine")
+        for url, own in (("https://site.example/a", True), ("https://cdn.site.example/a", True),
+                         ("https://evilsite.example/a", False), ("https://cdn.other/a", False)):
+            self.assertEqual("Cookie" in site.headers("x", url), own, url)
+            self.assertEqual(site.headers("x", url)["User-Agent"], "mine")
+        asked = {}
+
+        def fake_get(url, limiter, headers=None, timeout=30):
+            asked[urllib.parse.urlparse(url).hostname] = headers
+            return json.dumps([{"id": 1, "tags": "cat", "rating": "g", "file_url": "https://cdn.other/1.jpg"}]).encode() \
+                if "index.php" in url else jpeg()
+
+        with mock.patch.object(boorus, "get", fake_get):
+            found, searched = boorus._collect(site, [["cat"]], 20, {"g"}, set(), set(), lambda _: None)
+        self.assertEqual((len(found), searched), (1, {"cat"}))
+        self.assertIn("Cookie", asked["www.site.example"])
+        self.assertNotIn("Cookie", asked["cdn.other"])
+
+    def test_a_page_is_not_saved_as_a_picture(self):
+        for body in (b"", b"  <!doctype html>", b'{"error": 1}'):
+            with mock.patch.object(boorus, "get", return_value=body), self.assertRaises(saving.SaveError):
+                saving.download("https://x/1.png", self.dir / "1.png")
+        self.assertEqual(list(self.dir.glob("1.png*")), [])
+
+    def test_a_bad_answer_costs_itself_only(self):
+        danbooru = sources.Source("D", "danbooru", "https://d")
+        good = [{"id": 1, "tag_string": "a", "score": "abc"}, None, {"id": 2, "tag_string": "b"}]
+        self.assertEqual([p.id for p in sources.parse(danbooru, json.dumps(good).encode())], ["2"])
+        for flavor, body in (("danbooru", b'{"success": false, "message": "slow down"}'), ("e621", b'{"reason": "x"}'),
+                             ("gelbooru", b"<?xml version='1.0'?><posts><post"), ("shimmie", b"<posts><post")):
+            with self.assertRaises(sources.SourceError, msg=flavor):
+                sources.parse(sources.Source("S", flavor, "https://s"), body)
+        pages = {"one": json.dumps([post(1, "one")]).encode(), "two": b'{"success": false}',
+                 "three": json.dumps([post(3, "three")]).encode()}
+
+        def fake_get(url, limiter, headers=None, timeout=30):
+            if "/posts.json" not in url:
+                return jpeg() if "/1.jpg" in url else b"not a picture"
+            return pages[dict(urllib.parse.parse_qsl(url.split("?")[1]))["tags"]]
+
+        with mock.patch.object(boorus, "get", fake_get):
+            found, searched = boorus._collect(danbooru, [["one"], ["two"], ["three"]], 20, {"g"}, set(), set(),
+                                              lambda _: None)
+        self.assertEqual([f[0].id for f in found], ["1"], "a refusal and a broken picture leave the rest")
+        self.assertEqual(searched, {"one", "three"})
+
+    def test_a_plugin_may_do_anything(self):
+        script = self.dir / "p.py"
+        script.write_text("import sys\ndef build_search_request(*a): sys.exit(1)\ndef parse_response(*a): return []\n")
+        site = sources.Source("P", "python", "https://p", script_path=str(script))
+        found, searched = boorus._collect(site, [["cat"]], 20, {"g"}, set(), set(), lambda _: None)
+        self.assertEqual((found, searched), ([], set()))
+
+    def test_tags_not_asked_stay_new(self):
+        site = sources.Source("S", "danbooru", "https://s")
+        with mock.patch.object(boorus, "get", side_effect=OSError("no network")):
+            boorus.fetch_candidates(self.db, 0, 20, {"g"}, lambda _: set(), [site], log=lambda _: None,
+                                    searches=[["cat"]])
+        self.assertEqual(tagnet.searched(self.db), set())
+
+    def test_without_a_network_danbooru_is_not_asked_for_every_hundred(self):
+        with mock.patch.object(boorus, "get", side_effect=OSError("no network")) as asked:
+            self.assertEqual(boorus.tag_counts([f"t{i}" for i in range(2000)]), {})
+            self.assertEqual(asked.call_count, boorus.GIVE_UP_AFTER)
+            asked.reset_mock()
+            self.assertEqual(boorus.learn_related(self.db, [f"t{i}" for i in range(30)], 15, lambda _: None), 0)
+            self.assertEqual(asked.call_count, boorus.GIVE_UP_AFTER)
+
+
+class LibraryCorners(TempEnv):
+    def rows(self, columns="source, post_id, tags"):
+        return [tuple(r) for r in self.db.execute(f"SELECT {columns} FROM images ORDER BY id")]
+
+    def run_import(self, **kwargs):
+        args = {"blairqt": None, "no_blairqt": True, "folder": [], "exclude": [], "keep": [], **kwargs}
+        with mock.patch("builtins.print"):
+            cli.cmd_import(mock.Mock(**args), self.db)
+
+    def blairqt_with(self, file_path):
+        path = self.dir / "library #1?.sqlite3"  # characters an address gives a meaning
+        fresh = not path.exists()
+        con = sqlite3.connect(path)
+        if fresh:
+            con.executescript(BLAIRQT_SCHEMA_SQL)
+        con.execute("DELETE FROM posts")
+        con.execute("INSERT INTO posts (source, post_id, file_path, tags, rating, downloaded_at)"
+                    " VALUES ('Danbooru', '5', ?, 'cat hat', 'g', 'x')", (str(file_path),))
+        con.commit()
+        con.close()
+        return path
+
+    def test_a_folder_reached_by_a_link_stays(self):
+        real = self.dir / "real"
+        real.mkdir()
+        Image.new("RGB", (80, 40)).save(real / "a.png")
+        outside = self.image_file("outside.png")
+        (real / "b.png").symlink_to(outside)
+        (self.dir / "link").symlink_to(real)
+        for _ in range(2):
+            self.run_import(folder=[str(self.dir / "link")])
+            self.assertEqual(len(self.rows()), 2)
+        self.assertTrue(library.under(real / "a.png", [self.dir / "link"]))
+        self.run_import(folder=[str(self.dir / "link")], exclude=[str(real)])
+        self.assertEqual(self.rows("local_path"), [], "left out by either name")
+
+    def test_sizes_without_clip(self):
+        folder = self.dir / "pics"
+        folder.mkdir()
+        Image.new("RGB", (80, 40)).save(folder / "a.png")
+        turned = Image.Exif()
+        turned[0x0112] = 6
+        Image.new("RGB", (80, 40)).save(folder / "b.jpg", exif=turned)
+        (folder / "c.png").write_bytes(b"broken")
+        self.run_import(folder=[str(folder)])
+        self.assertEqual(self.rows("width, height"), [(80, 40), (40, 80), (0, 0)])
+
+    def test_a_folders_picture_gets_blairqts_tags(self):
+        folder = self.dir / "pics"
+        folder.mkdir()
+        Image.new("RGB", (8, 8)).save(folder / "Danbooru_5.png")
+        self.run_import(folder=[str(folder)])
+        self.assertEqual(self.rows(), [("folder", None, "")])
+        blairqt = self.blairqt_with(folder / "Danbooru_5.png")
+        self.run_import(folder=[str(folder)], blairqt=str(blairqt))
+        self.assertEqual(self.rows(), [("Danbooru", "5", "cat hat")])
+
+    def test_a_moved_file_keeps_its_like(self):
+        old = self.image_file("old.png")
+        blairqt = self.blairqt_with(old)
+        self.run_import(blairqt=str(blairqt))
+        self.db.execute("INSERT INTO feedback SELECT id, 1, 'now' FROM images")
+        new = old.rename(self.dir / "new.png")
+        self.blairqt_with(new)
+        self.run_import(blairqt=str(blairqt))
+        self.assertEqual(self.rows("local_path"), [(str(new),)])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM feedback").fetchone()[0], 1)
+
+    def test_a_save_meets_an_import(self):
+        """The import running beside a save finds the file before the save
+        says whose it is."""
+        folder = self.dir / "pics"
+        folder.mkdir()
+        wanted = pindb.add_image(self.db, kind="candidate", source="S", post_id="1", tags="cat",
+                                 file_url="https://s/1.png", meta='{"ext": "png"}')
+        Image.new("RGB", (8, 8)).save(folder / "S_1.png")
+        pindb.add_image(self.db, kind="library", source="folder", local_path=str((folder / "S_1.png").resolve()))
+        self.db.commit()
+        path, _ = saving.save(self.db, wanted, folder, None)
+        self.assertEqual(self.rows("id, kind, local_path"), [(wanted, "library", str(path))])
+
+    def test_blairqts_blacklist_as_it_is_written(self):
+        conf = self.dir / "blairqt.conf"
+        conf.write_text('[General]\nodd:key=1\n[blacklist]\nglobal=ai_art, "oh,_my", \\x17c\\xf3\\x142w, Gore\n'
+                        '[blacklistPerSource]\ne926%2520%2528safe%2529=one\nYande.re=two\n')
+        everywhere = {"ai_art", "oh,_my", "żółw", "gore"}
+        self.assertEqual(library.blairqt_blacklist("", conf), everywhere)
+        self.assertEqual(library.blairqt_blacklist("e926 (safe)", conf), everywhere | {"one"})
+        self.assertEqual(library.blairqt_blacklist("Yande.re", conf), everywhere | {"two"})
+        conf.write_text("no section at all\n")
+        with self.assertRaises(ValueError, msg="rather than fetch what is blocked"):
+            library.blairqt_blacklist("", conf)
+
+    def test_tags_that_look_like_options(self):
+        with mock.patch.object(cli, "cmd_fetch") as fetch:
+            cli.main(["fetch", "--source=-x", "--block=-_-", "--tag=-_-"])
+        args = fetch.call_args[0][0]
+        self.assertEqual((args.source, args.block, args.tag), (["-x"], ["-_-"], ["-_-"]))
+
+    def test_a_failure_is_a_line_not_a_traceback(self):
+        with mock.patch.object(cli, "cmd_fetch", side_effect=OSError("disk full")), \
+                self.assertRaisesRegex(SystemExit, "disk full"):
+            cli.main(["fetch"])
+
+
+class TrainingIsWhole(TempEnv):
+    def fill(self):
+        for i in range(12):
+            pindb.add_image(self.db, kind="library" if i < 6 else "candidate", source="S", post_id=str(i),
+                            local_path=f"/p{i}.png" if i < 6 else None, tags="hat coat" if i < 6 else "cat tail")
+        self.db.commit()
+
+    def test_cut_off_training_changes_nothing(self):
+        self.fill()
+        with mock.patch("builtins.print"):
+            cli.cmd_train(None, self.db)
+        before = self.db.execute("SELECT * FROM embeddings ORDER BY image_id").fetchall()
+        self.db.execute("UPDATE images SET tags = tags || ' new' ")
+        self.db.commit()
+        with mock.patch("builtins.print"), mock.patch.object(taste, "kmeans", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            cli.cmd_train(None, self.db)
+        self.assertEqual([tuple(r) for r in self.db.execute("SELECT * FROM embeddings ORDER BY image_id")],
+                         [tuple(r) for r in before], "vectors and weights stay a pair")
+
+    def test_a_library_gone_leaves_no_old_taste(self):
+        self.fill()
+        with mock.patch("builtins.print"):
+            cli.cmd_train(None, self.db)
+            self.assertEqual(self.db.execute("SELECT COUNT(*) FROM taste").fetchone()[0], 1)
+            self.db.execute("DELETE FROM images WHERE kind = 'library'")
+            self.db.commit()
+            cli.cmd_train(None, self.db)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM taste").fetchone()[0], 0)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM clusters").fetchone()[0], 0)
+
+    def test_copies_of_a_hidden_picture_stay_hidden_and_hashes_count_beside_clip(self):
+        add = lambda n, d: pindb.add_image(self.db, kind="candidate", source=n, post_id="1", file_url=f"https://x/{d * 32}.png")
+        earlier, hidden, third, seen = add("A", "a"), add("B", "a"), add("C", "a"), add("D", "d")
+        self.db.execute("INSERT INTO feedback VALUES (?, -1, 'now')", (hidden,))
+        self.db.execute("INSERT INTO embeddings VALUES (?, ?, ?)", (seen, pindb.CLIP_MODEL, pindb.to_blob(np.ones(4) / 2)))
+        self.db.commit()
+        self.assertEqual(cli.mark_duplicates(self.db), 2)
+        marks = dict(self.db.execute("SELECT id, duplicate_of FROM images"))
+        self.assertEqual((marks[earlier], marks[third], marks[hidden]), (hidden, hidden, None))
+
+    def test_the_network_keeps_to_its_size(self):
+        docs = [["a", "b", "c", f"rare{i // 2}"] for i in range(40)]
+        self.assertEqual(len(tagnet.build(docs).tags), 23)
+        net = tagnet.build(docs, most=5)
+        self.assertEqual(len(net.tags), 5)
+        self.assertLessEqual({"a", "b", "c"}, set(net.tags))
+
+    def test_the_version_is_one(self):
+        root = Path(__file__).resolve().parents[2]
+        self.assertIn(f"project(hoard VERSION {__version__} ", (root / "CMakeLists.txt").read_text())
+        self.assertIn(f"pkgver={__version__}\n", (root / "PKGBUILD").read_text())
+        self.assertIn(f'<release version="{__version__}"', (root / "data/io.gitlab.re_v0.Hoard.metainfo.xml").read_text())
+
 
 if __name__ == "__main__":
     unittest.main()

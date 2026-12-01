@@ -57,9 +57,18 @@ class Source:
     def supported(self) -> bool:
         return self.flavor in FLAVORS
 
-    def headers(self, default_agent: str) -> dict:
+    def owns(self, url: str) -> bool:
+        """Whether an address is the site's own server (or one under its
+        name), so that the site's cookie may go there."""
+        own = (urllib.parse.urlparse(self.base_url).hostname or "").removeprefix("www.")
+        host = urllib.parse.urlparse(url).hostname or ""
+        return bool(own) and (host == own or host.endswith("." + own))
+
+    def headers(self, default_agent: str, url: str) -> dict:
+        """What a request for `url` carries. The cookie goes to the site
+        alone: its pictures may lie on anyone's server."""
         headers = {"User-Agent": self.user_agent or default_agent}
-        if self.cookie:
+        if self.cookie and self.owns(url):
             headers["Cookie"] = self.cookie
         return headers
 
@@ -357,6 +366,28 @@ def _gelbooru_html(page: str, base: str) -> list[Post]:
     return posts
 
 
+def _each(entries, read, base: str) -> list[Post]:
+    """Every post that can be read: one the site got wrong costs itself,
+    not the page. An answer that is no list is the site's refusal."""
+    if not isinstance(entries, list):
+        reason = entries.get("message") or entries.get("error") if isinstance(entries, dict) else None
+        raise SourceError(str(reason or "the site's answer is not a list of posts"))
+    posts = []
+    for entry in entries:
+        try:
+            posts.append(read(entry, base))
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    return posts
+
+
+def _xml_posts(text: bytes) -> list[dict]:
+    try:
+        return [dict(e.attrib) for e in ElementTree.fromstring(text).iter("post")]
+    except ElementTree.ParseError as error:  # a SyntaxError, not a ValueError
+        raise SourceError(f"the site's answer is broken XML: {error}") from error
+
+
 def parse(source: Source, body: bytes) -> list[Post]:
     base = source.base_url
     if source.flavor == "gelbooru-html":
@@ -365,32 +396,30 @@ def parse(source: Source, body: bytes) -> list[Post]:
         text = body.strip()
         if not text.startswith(b"<"):
             return []
-        return [_shimmie(dict(e.attrib), base) for e in ElementTree.fromstring(text).iter("post")
-                if e.get("id") and e.get("file_url")]
+        return _each([a for a in _xml_posts(text) if a.get("id") and a.get("file_url")], _shimmie, base)
     if source.flavor == "gelbooru":
         text = body.strip()
         # Some mirrors ignore json=1 and answer with XML.
         if text.startswith(b"<"):
             if not text.startswith((b"<?xml", b"<posts")):
                 return []
-            return [_gelbooru(dict(e.attrib), base) for e in ElementTree.fromstring(text).iter("post")]
+            return _each(_xml_posts(text), _gelbooru, base)
         data = json.loads(text or b"[]")
         if isinstance(data, dict):
             data = data.get("post", data.get("posts", []))
             data = [data] if isinstance(data, dict) else data
-        return [_gelbooru(o, base) for o in data or []]
+        return _each(data or [], _gelbooru, base)
     data = json.loads(body or b"[]")
     if source.flavor == "danbooru":
-        return [_danbooru(o, base) for o in data]
+        return _each(data, _danbooru, base)
     if source.flavor == "moebooru":
-        return [_moebooru(o, base) for o in data]
+        return _each(data, _moebooru, base)
     if source.flavor == "e621":
-        posts = data if isinstance(data, list) else data.get("posts", [])
-        return [_e621(o, base) for o in posts if isinstance(o, dict)]
+        return _each(data.get("posts", data) if isinstance(data, dict) else data, _e621, base)
     if source.flavor == "philomena":
-        return [_philomena(o, base) for o in data.get("images", [])]
+        return _each(data.get("images", data) if isinstance(data, dict) else data, _philomena, base)
     if source.flavor == "szurubooru":
-        return [_szurubooru(o, base) for o in data.get("results", [])]
+        return _each(data.get("results", data) if isinstance(data, dict) else data, _szurubooru, base)
     raise SourceError(f"{source.name}: HOARD cannot read {source.flavor} sites")
 
 

@@ -19,6 +19,7 @@
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QTimer>
 #include <QScrollBar>
 #include <QTranslator>
 #include <QDir>
@@ -557,7 +558,7 @@ void testLibrarySource()
     window.askToDownloadModel = [&]() { ++modelAsked; return modelAnswer; };
 
     const QList<QStringList> tagsOnly{Library::setup().importCommand(), {QStringLiteral("learn-tags")},
-                                      {QStringLiteral("fetch"), QStringLiteral("--source"), QStringLiteral("Danbooru")},
+                                      {QStringLiteral("fetch"), QStringLiteral("--source=Danbooru")},
                                       {QStringLiteral("train")}};
     check("without CLIP the tags are enough, and nothing is asked", window.plan(true) == tagsOnly && modelAsked == 0);
     check("the CLIP add-on is off without its model", !Library::clipEnabled());
@@ -568,6 +569,10 @@ void testLibrarySource()
           Library::clipEnabled() && window.plan(true) == withClip && modelAsked == 0);
     Library::setClipEnabled(false);
     check("turned off, it is left out", window.plan(true) == tagsOnly);
+    Library::setSuggestFrom({});
+    check("with no site chosen, none is asked - Danbooru neither",
+          window.plan(true) == QList<QStringList>({Library::setup().importCommand(), {QStringLiteral("train")}}));
+    Library::setSuggestFrom({QStringLiteral("Danbooru")});
     Library::setClipEnabled(true);
     check("with the model there, nothing is asked", window.plan(false).size() == 3 && modelAsked == 0);
     check("no folder was asked for while B.LAIR_QT is there", folderAsked == 0);
@@ -843,12 +848,14 @@ void testSites()
         QFile file(Library::customSitesPath());
         check("the sites file opens", file.open(QIODevice::ReadOnly));
         const QJsonObject entry = QJsonDocument::fromJson(file.readAll()).array().first().toObject();
+        check("the keys in it are for the user alone",
+              (file.permissions() & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther)) == QFile::Permissions{});
         check("under B.LAIR_QT's names", entry.value(QStringLiteral("userId")) == QLatin1String("me")
                   && entry.value(QStringLiteral("apiKey")) == QLatin1String("secret"));
     }
     Library::setSuggestFrom({QStringLiteral("Danbooru"), QStringLiteral("Own")});
     check("fetching asks the chosen sites", Library::fetchCommand() == QStringList({QStringLiteral("fetch"),
-              QStringLiteral("--source"), QStringLiteral("Danbooru"), QStringLiteral("--source"), QStringLiteral("Own")}));
+              QStringLiteral("--source=Danbooru"), QStringLiteral("--source=Own")}));
     Library::removeSite(QStringLiteral("Own"));
     check("a removed site leaves the list and the choice", Library::suggestFrom() == QStringList{QStringLiteral("Danbooru")});
     Library::setSuggestFrom({});
@@ -911,8 +918,8 @@ void testBlacklistAndSearch()
 
     Library::setOwnBlacklist({QStringLiteral(" Gore "), QStringLiteral("gore"), QStringLiteral("spoilers")});
     check("HOARD's own list, clean", Library::ownBlacklist() == QStringList({QStringLiteral("gore"), QStringLiteral("spoilers")}));
-    check("and fetching leaves those tags out", Library::fetchCommand().mid(3)
-              == QStringList({QStringLiteral("--block"), QStringLiteral("gore"), QStringLiteral("--block"), QStringLiteral("spoilers")}),
+    check("and fetching leaves those tags out", Library::fetchCommand().mid(2)
+              == QStringList({QStringLiteral("--block=gore"), QStringLiteral("--block=spoilers")}),
           Library::fetchCommand().join(QLatin1Char(' ')));
     BlacklistDialog dialog;
     check("the dialog shows HOARD's own tags", dialog.ownEditor()->toPlainText() == QLatin1String("gore\nspoilers"));
@@ -983,8 +990,8 @@ void testBlacklistAndSearch()
     if (look)
         look->click();
     check("which searches for the description's tags, then makes vectors",
-          ran.value(0).mid(0, 4) == QStringList({QStringLiteral("fetch-described"), QStringLiteral("a cat"),
-                                                 QStringLiteral("--source"), QStringLiteral("Danbooru")})
+          ran.value(0) == QStringList({QStringLiteral("fetch-described"), QStringLiteral("--source=Danbooru"),
+                                       QStringLiteral("--"), QStringLiteral("a cat")})
               && ran.value(1) == QStringList{QStringLiteral("embed")},
           ran.value(0).join(QLatin1Char(' ')));
     window.showDescription(QStringLiteral("wrong"), std::vector<float>(3, 1.0f));
@@ -1016,7 +1023,7 @@ void testTags()
     check("tags the network does not know give nothing", Ranker::relatedTags(net, {QStringLiteral("unknown")}, 3).isEmpty());
     check("an empty network gives nothing", Ranker::relatedTags(TagNet(), {QStringLiteral("hat")}, 3).isEmpty());
     check("a tag is searched on the sites with the chosen ones", Library::tagFetchCommand(QStringLiteral("tricorne")).mid(Library::fetchCommand().size())
-              == QStringList({QStringLiteral("--tag"), QStringLiteral("tricorne")}));
+              == QStringList{QStringLiteral("--tag=tricorne")});
 
     QTemporaryDir dir;
     const QString path = boardDatabase(dir, 4);
@@ -1285,6 +1292,7 @@ void testQueue()
                                   "sys.exit(1 if sys.argv[1] in ('embed', 'fetch') else 0)\n")
                        .arg(QStringLiteral("'") + ran + QStringLiteral("'")).toUtf8());
     }
+    const QByteArray mlBefore = qgetenv("HOARD_ML_DIR");
     qputenv("HOARD_ML_DIR", fake.path().toUtf8());
     QTemporaryDir dir;
     MainWindow window(dir.filePath(QStringLiteral("hoard.sqlite3")));
@@ -1335,7 +1343,151 @@ void testQueue()
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
     check("closing the window mid-job stops it, and nothing after it starts",
           lines() == QStringList{QStringLiteral("fetch-slow")}, lines().join(QLatin1Char(' ')));
-    qunsetenv("HOARD_ML_DIR");
+    // python3 is not there.
+    {
+        const QByteArray pathBefore = qgetenv("PATH");
+        MainWindow window(dir.filePath(QStringLiteral("hoard.sqlite3")));
+        window.askForFolder = []() { return QString(); };
+        QCoreApplication::processEvents();
+        waitFor(5000, [&window]() { return window.findChildren<QProcess *>().isEmpty(); });
+        qputenv("PATH", "/nowhere");
+        int failed = 0;
+        window.runJob({{QStringLiteral("train")}, [&failed](bool ok, const QString &) { failed += ok ? 0 : 1; }});
+        window.runJob({{QStringLiteral("fetch")}, [&failed](bool ok, const QString &) { failed += ok ? 0 : 1; }});
+        waitFor(3000, [&failed]() { return failed == 2; });
+        check("without python3 every job fails and is told so", failed == 2, QString::number(failed));
+        qputenv("PATH", pathBefore);
+        QFile::remove(ran);
+        bool ok = false;
+        window.runJob({{QStringLiteral("train")}, [&ok](bool fine, const QString &) { ok = fine; }});
+        waitFor(5000, [&ok]() { return ok; });
+        check("and once it is there, the next one runs", ok);
+
+        // A result that starts the next job, and letters cut in two.
+        {
+            QFile main(fake.filePath(QStringLiteral("hoard_ml/__main__.py")));
+            check("fake command written", main.open(QIODevice::WriteOnly));
+            main.write("import sys, time\n"
+                       "for b in 'original: /ż/ółw.png\\n'.encode():\n"
+                       "    sys.stdout.buffer.write(bytes([b])); sys.stdout.buffer.flush(); time.sleep(0.01)\n");
+        }
+        QString said;
+        int together = 0;
+        bool second = false;
+        window.runJob({{QStringLiteral("original"), QStringLiteral("1")}, [&](bool, const QString &output) {
+            said = output.trimmed();
+            window.runJob({{QStringLiteral("original"), QStringLiteral("2")}, [&](bool, const QString &) { second = true; }});
+            window.runJob({{QStringLiteral("original"), QStringLiteral("3")}, {}});
+            QTimer::singleShot(100, &window, [&]() {
+                for (QProcess *process : window.findChildren<QProcess *>())
+                    together += process->state() == QProcess::Running ? 1 : 0;
+            });
+        }});
+        waitFor(8000, [&second]() { return second; });
+        check("letters of two bytes come whole", said == QStringLiteral("original: /ż/ółw.png"), said);
+        check("a job started by a result runs alone in its lane", second && together == 1, QString::number(together));
+        waitFor(8000, [&window]() { return window.findChildren<QProcess *>().isEmpty(); });
+    }
+    mlBefore.isEmpty() ? qunsetenv("HOARD_ML_DIR") : qputenv("HOARD_ML_DIR", mlBefore);
+}
+
+void testStaleViews()
+{
+    begin("What changes under the mouse, under an open menu, behind a quiet reload");
+    QFile::remove(Library::settingsPath());
+    QTemporaryDir dir;
+    const QString path = boardDatabase(dir, 200);
+    MainWindow window(path);
+    QList<QStringList> ran;
+    window.pythonHook = [&ran](const QList<QStringList> &commands) { ran.append(commands); };
+    window.resize(1000, 800);
+    window.show();
+    QCoreApplication::processEvents();
+    window.showFeed();
+
+    // The menu is open, and the pictures are read anew with one before it.
+    const int clicked = window.board()->items().first();
+    const qint64 id = window.store().pins().at(clicked).id;
+    bool sawMenu = false;
+    QTimer::singleShot(200, &window, [&]() {
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        if (!menu)
+            return;
+        sawMenu = true;
+        {
+            FakeMl ml(path);
+            std::mt19937 random(9);
+            for (int i = 0; i < 3; ++i) {
+                ml.image(QStringLiteral("candidate"), picture(dir, QStringLiteral("new%1.png").arg(i), QSize(30, 30), Qt::green),
+                         300, 300, unit(8, 1, 0.3f, random));
+            }
+        }
+        window.refresh();
+        for (QAction *action : menu->actions()) {
+            if (action->text() == QLatin1String("Like"))
+                action->trigger();
+        }
+        menu->close();
+    });
+    emit window.board()->pinMenuRequested(clicked, QPoint(10, 10));
+    check("the menu was open", sawMenu);
+    QList<qint64> liked;
+    for (const Pin &pin : window.store().pins()) {
+        if (pin.verdict > 0)
+            liked.append(pin.id);
+    }
+    check("it acts on the picture clicked, not on the one now at its place", liked == QList<qint64>{id});
+
+    // Scrolling with the mouse at rest.
+    window.showFeed();
+    QCoreApplication::processEvents();
+    QWidget *viewport = window.board()->viewport();
+    const QPoint rest(viewport->width() / 2, 120);
+    QMouseEvent move(QEvent::MouseMove, rest, viewport->mapToGlobal(rest), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(viewport, &move);
+    const int before = window.board()->hoveredPin();
+    window.board()->verticalScrollBar()->setValue(700);
+    check("the keys act on the card that has come under the mouse", before >= 0
+              && window.board()->hoveredPin() != before && window.board()->hoveredPin() == window.board()->pinAt(rest));
+
+    // The quiet look at the library after the start finds nothing.
+    window.showFeed();
+    window.nextPage();
+    window.nextPage();
+    window.loadMore();
+    window.board()->verticalScrollBar()->setValue(300);
+    const QVector<int> shown = window.board()->items();
+    window.refresh(false);
+    check("with nothing new the board stays where it was", window.page() == 3 && window.board()->items() == shown
+              && window.board()->verticalScrollBar()->value() == 300,
+          QStringLiteral("page %1, at %2").arg(window.page()).arg(window.board()->verticalScrollBar()->value()));
+    window.refresh(true);
+    check("Refresh goes to the top", window.page() == 0 && window.board()->verticalScrollBar()->value() == 0);
+
+    // No site chosen: the sites are not searched for a tag either.
+    Library::setSuggestFrom({});
+    window.showTag(QStringLiteral("cat"));
+    ran.clear();
+    for (QPushButton *button : window.findChildren<QPushButton *>()) {
+        if (button->text() == QLatin1String("Look on the sites"))
+            button->click();
+    }
+    check("with no site chosen a tag is searched nowhere", ran.isEmpty());
+
+    // Weights of another length than the vectors (an older HOARD cut off
+    // while training): not read past their end.
+    {
+        FakeMl ml(path);
+        QSqlQuery q(ml.db);
+        q.exec(QStringLiteral("UPDATE images SET tags = 'cat'"));
+        q.prepare(QStringLiteral("INSERT OR REPLACE INTO taste (model, weights, bias, positives, negatives, trained_at)"
+                                 " VALUES ('tags-v1', ?, 0, 1, 1, 'now')"));
+        q.addBindValue(blob(std::vector<float>(4096, 1.0f)));
+        check("odd weights stored", q.exec());
+    }
+    window.refresh();
+    check("weights that do not fit are left aside", window.mode() == MainWindow::Mode::Tag && !window.allItems().isEmpty());
+    QFile::remove(Library::settingsPath());
 }
 
 void testTranslations()
@@ -1433,6 +1585,7 @@ int main(int argc, char **argv)
     testNoise();
     testPagesAndEndless();
     testQueue();
+    testStaleViews();
     testTranslations();
     std::cout << (failures ? "\nFAILED checks: " : "\nall checks passed: ") << failures << "\n";
     return failures == 0 ? 0 : 1;

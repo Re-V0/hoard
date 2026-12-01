@@ -34,6 +34,12 @@ def cache_dir() -> Path:
     return _xdg("XDG_CACHE_HOME", ".cache") / "hoard"
 
 
+def read_only(path: Path) -> str:
+    """An SQLite address of a database to read: a folder's name may hold
+    the characters (?, #, %) an address gives a meaning."""
+    return Path(path).absolute().as_uri() + "?mode=ro"
+
+
 def model_dir() -> Path:
     return cache_dir() / "models"
 

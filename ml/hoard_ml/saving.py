@@ -23,6 +23,7 @@ from pathlib import Path
 from . import boorus
 from . import db as pindb
 from . import paths
+from . import sources as sites
 
 # The version of B.LAIR_QT's library schema this writes (its kSchemaVersion).
 BLAIRQT_SCHEMA = 2
@@ -43,7 +44,7 @@ def file_name(source: str, post_id: str, ext: str) -> str:
 def _danbooru_details(post_id: str) -> tuple[str, dict, dict]:
     """A Danbooru candidate fetched before HOARD kept file addresses."""
     post = json.loads(boorus.get(f"{boorus.BASE}/posts/{post_id}.json", boorus.API))
-    if not post.get("file_url"):
+    if not isinstance(post, dict) or not post.get("file_url"):
         raise SaveError(f"post {post_id} has no file to download (removed, or for logged-in users only)")
     meta = {"score": int(post.get("score") or 0), "width": int(post.get("image_width") or 0),
             "height": int(post.get("image_height") or 0), "source_url": post.get("source", ""),
@@ -70,16 +71,27 @@ def candidate(db, image_id: int) -> dict:
             info["file_url"], info["meta"], info["extra"] = _danbooru_details(info["post_id"])
         else:
             raise SaveError("the address of the original is not known; find it again with “Find new”")
+    if not isinstance(info["meta"], dict):
+        info["meta"] = {}
     if info["file_url"] and not info["meta"].get("ext"):
         info["meta"]["ext"] = Path(urllib.parse.urlparse(info["file_url"]).path).suffix.lstrip(".")
     return info
 
 
-def download(url: str, target: Path) -> None:
+def download(url: str, target: Path, source: str = "") -> None:
+    """A file of a site, with the site's own headers. A page in its place -
+    a login, an error the server calls a success - is not kept as a picture."""
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_name(target.name + ".part")
     try:
-        partial.write_bytes(boorus.get(url, boorus.limiter_for(url, "images")))
+        headers = sites.find(source).headers(boorus.USER_AGENT, url)
+    except sites.SourceError:  # a site removed since
+        headers = None
+    try:
+        data = boorus.get(url, boorus.limiter_for(url, "images"), headers)
+        if data.lstrip()[:1] in (b"", b"<", b"{"):
+            raise SaveError("the site sent a page instead of the picture")
+        partial.write_bytes(data)
         partial.rename(target)
     finally:
         partial.unlink(missing_ok=True)
@@ -93,7 +105,7 @@ def original(db, image_id: int) -> Path:
         return Path(info["local_path"])
     target = paths.originals_dir() / file_name(info["source"], info["post_id"], info["meta"].get("ext", ""))
     if not target.exists():
-        download(info["file_url"], target)
+        download(info["file_url"], target, info["source"])
     return target
 
 
@@ -125,7 +137,7 @@ def open_blairqt(path: Path) -> sqlite3.Connection:
 
 def known_in_blairqt(path: Path, source: str, post_id: str) -> str | None:
     """The file of a post B.LAIR_QT already has, if it is still there."""
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30)
+    con = sqlite3.connect(paths.read_only(path), uri=True, timeout=30)
     try:
         for (file_path,) in con.execute("SELECT file_path FROM posts WHERE source = ? AND post_id = ?",
                                         (source, post_id)):
@@ -166,6 +178,12 @@ def register_in_blairqt(path: Path, row: dict) -> None:
         con.close()
 
 
+def _make_room(db, image_id: int, path: str) -> None:
+    """An import running beside this may have found the new file in the
+    library's folder already, as a picture from nowhere: this is it."""
+    db.execute("DELETE FROM images WHERE local_path = ? AND id != ? AND source = 'folder'", (path, image_id))
+
+
 def save(db, image_id: int, folder: Path, blairqt: Path | None) -> tuple[Path, bool]:
     """Saves a suggestion into the library. Returns the file and whether
     B.LAIR_QT's library got it. A post B.LAIR_QT already has is not
@@ -181,6 +199,7 @@ def save(db, image_id: int, folder: Path, blairqt: Path | None) -> tuple[Path, b
 
     existing = known_in_blairqt(blairqt, source, post_id) if blairqt else None
     if existing:
+        _make_room(db, image_id, existing)
         db.execute("UPDATE images SET kind = 'library', local_path = ? WHERE id = ?", (existing, image_id))
         db.commit()
         return Path(existing), False
@@ -188,12 +207,13 @@ def save(db, image_id: int, folder: Path, blairqt: Path | None) -> tuple[Path, b
     info = candidate(db, image_id)
     path = Path(folder).resolve() / file_name(source, post_id, info["meta"].get("ext", ""))
     if not path.exists():
+        # By way of the cache: what is cut off half-way stays there, not in
+        # the user's folder.
         cached = paths.originals_dir() / path.name
-        if cached.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(cached, path)
-        else:
-            download(info["file_url"], path)
+        if not cached.exists():
+            download(info["file_url"], cached, source)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(cached, path)
     registered = False
     if blairqt:
         register_in_blairqt(blairqt, blairqt_row(info, path))
@@ -204,6 +224,7 @@ def save(db, image_id: int, folder: Path, blairqt: Path | None) -> tuple[Path, b
     if info["extra"]:
         update |= {"tags": info["extra"]["tags"], "rating": info["extra"]["rating"]}
         sets += ", tags = :tags, rating = :rating"
+    _make_room(db, image_id, str(path))
     db.execute(f"UPDATE images SET {sets} WHERE id = :id", update)
     db.commit()
     return path, registered

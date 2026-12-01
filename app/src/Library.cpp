@@ -394,6 +394,8 @@ bool writeOwnSites(const QJsonArray &array)
     QSaveFile file(customSitesPath());
     if (!file.open(QIODevice::WriteOnly))
         return false;
+    // API keys are in it: for the user's eyes only.
+    file.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
     file.write(QJsonDocument(array).toJson());
     return file.commit();
 }
@@ -448,13 +450,14 @@ void setSuggestFrom(const QStringList &names)
     s.sync();
 }
 
+// Values after "=": a tag like -_- is no option.
 QStringList fetchCommand()
 {
     QStringList command{QStringLiteral("fetch")};
     for (const QString &name : suggestFrom())
-        command << QStringLiteral("--source") << name;
+        command << QStringLiteral("--source=") + name;
     for (const QString &tag : ownBlacklist())
-        command << QStringLiteral("--block") << tag;
+        command << QStringLiteral("--block=") + tag;
     return command;
 }
 
@@ -462,20 +465,20 @@ QStringList describedFetchCommand(const QString &text)
 {
     QStringList command = fetchCommand();
     command[0] = QStringLiteral("fetch-described");
-    command.insert(1, text);
-    return command;
+    // After "--", a text that starts with a dash is still a text.
+    return command << QStringLiteral("--") << text;
 }
 
 QStringList tagFetchCommand(const QString &tag)
 {
-    return fetchCommand() << QStringLiteral("--tag") << tag;
+    return fetchCommand() << QStringLiteral("--tag=") + tag;
 }
 
 QStringList learnTagsCommand()
 {
     QStringList command{QStringLiteral("learn-tags")};
     for (const QString &tag : ownBlacklist())
-        command << QStringLiteral("--block") << tag;
+        command << QStringLiteral("--block=") + tag;
     return command;
 }
 

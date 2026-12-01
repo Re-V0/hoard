@@ -38,8 +38,10 @@
 """
 
 import argparse
-from collections import Counter
+import os
+import sqlite3
 import sys
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -81,11 +83,12 @@ def cmd_import(args, db):
         added, skipped, covered = library.import_blairqt_seen(db, blairqt, exclude)
         print(f"added {added} images from B.LAIR_QT's library ({skipped} skipped: videos, missing or excluded)")
     for folder in folders:
-        print(f"added {library.import_folder(db, folder, exclude)} images from {folder}")
+        print(f"added {library.import_folder(db, folder, exclude, covered)} images from {folder}")
     keep = [Path(f).expanduser() for f in args.keep or []]
     removed = library.reconcile(db, covered, folders + keep, exclude)
     if removed:
         print(f"forgot {removed} pictures that are no longer in the library (the files stay)")
+    library.measure(db)
 
 
 def cmd_fetch_vocab(args, db):
@@ -99,7 +102,7 @@ def cmd_describe(args, db):
     from . import clip_text
     if not clip_text.vocab_path().exists():
         # Exit code 3: the window asks before fetching the vocabulary.
-        print(f"the tokenizer vocabulary is missing; run: python3 -m hoard_ml fetch-vocab")
+        print("the tokenizer vocabulary is missing; run: python3 -m hoard_ml fetch-vocab")
         sys.exit(3)
     tokenizer = clip_text.Tokenizer(clip_text.vocab_path())
     model = clip_text.load_model()
@@ -135,7 +138,7 @@ def cmd_original(args, db):
     from . import saving
     try:
         path = saving.original(db, args.image_id)
-    except (saving.SaveError, OSError) as error:
+    except (saving.SaveError, OSError, ValueError) as error:
         sys.exit(str(error))
     # The window reads this line.
     print(f"original: {path}")
@@ -150,7 +153,7 @@ def cmd_save(args, db):
             blairqt = None
     try:
         path, registered = saving.save(db, args.image_id, Path(args.folder).expanduser(), blairqt)
-    except saving.SaveError as error:
+    except (saving.SaveError, OSError, ValueError) as error:
         sys.exit(str(error))
     print(f"saved {path}" + (" and added it to B.LAIR_QT's library" if registered else ""))
 
@@ -181,15 +184,17 @@ def cmd_embed(args, db):
             path = local_path or thumb_path
             try:
                 image = clip_vision.open_image(Path(path))
-            except (OSError, ValueError) as error:
+                # A candidate is a downloaded preview; the library's own files
+                # are made into one, so both are seen alike.
+                seen = clip_vision.as_preview(image) if local_path else image
+            except Exception as error:  # Pillow raises nearly anything on a broken or huge file
                 print(f"  {path}: {error}", file=sys.stderr)
                 failed += 1
                 continue
             if not width or not height:
-                db.execute("UPDATE images SET width = ?, height = ? WHERE id = ?", (*image.size, image_id))
-            # A candidate is a downloaded preview; the library's own files
-            # are made into one, so both are seen alike.
-            batch.append(clip_vision.as_preview(image) if local_path else image)
+                db.execute("UPDATE images SET width = ?, height = ? WHERE id = ?",
+                           (*library.shown_size(image), image_id))
+            batch.append(seen)
             ids.append(image_id)
         db.commit()  # the sizes; nothing stays locked while CLIP works
         if batch:
@@ -205,7 +210,7 @@ def cmd_embed(args, db):
 def cmd_fetch(args, db):
     from . import boorus
     from . import sources as sites
-    ratings = set(args.ratings.split(","))
+    ratings = {r.strip() for r in args.ratings.split(",")}
     known = sites.all_sources()
     chosen = []
     for name in args.source or [boorus.SITE]:
@@ -224,7 +229,7 @@ def cmd_fetch(args, db):
     for source in chosen:
         listed = blacklist_for(source.name)
         if listed:
-            print(f"{source.name}: B.LAIR_QT's blacklist applies: " + ", ".join(sorted(listed)))
+            print(f"{source.name}: left out: " + ", ".join(sorted(listed)))
     searches = [[t] for t in args.tag] if args.tag else None
     added = boorus.fetch_candidates(db, args.queries, args.per_query, ratings, blacklist_for, chosen,
                                     searches=searches)
@@ -288,17 +293,18 @@ def cmd_sources(args, db):
         print(f"{source.name}\t{source.flavor}\t{source.base_url}\t{source.origin}{state}")
 
 
-def training_set(db, model: str):
+def training_set(db, model: str, ids=None, x=None):
     """Positives: everything kept (the library) and every like. Negatives:
     every "not for me", plus, weakly, the candidates nobody judged yet - most
     of what a site offers is not what this user would keep."""
     verdicts = dict(db.execute("SELECT image_id, verdict FROM feedback").fetchall())
     kinds = dict(db.execute("SELECT id, kind FROM images").fetchall())
-    ids, x = pindb.vectors(db, model)
+    if ids is None:
+        ids, x = pindb.vectors(db, model)
     y, w = [], []
     for image_id in ids:
         verdict = verdicts.get(image_id)
-        if verdict == 1 or (verdict is None and kinds[image_id] == "library"):
+        if verdict == 1 or (verdict is None and kinds.get(image_id) == "library"):
             y.append(1.0); w.append(1.0)
         elif verdict == -1:
             y.append(0.0); w.append(1.0)
@@ -316,12 +322,12 @@ def cmd_train(args, db):
     train_tag_network(db)
     if pindb.has_vectors(db, pindb.CLIP_MODEL):
         guess_missing_tags(db, pindb.CLIP_MODEL)
-    pictures = tagnet.write_tag_space(db, pindb.TAG_MODEL)
-    print(f"{pictures} pictures in tag space")
+    vectors = tagnet.picture_vectors(db)
+    print(f"{len(vectors)} pictures in tag space")
+    train_taste(db, pindb.TAG_MODEL, vectors)
     copies = mark_duplicates(db)
     if copies:
         print(f"{copies} suggestions are the same picture as another (from another site): left out")
-    train_taste(db, pindb.TAG_MODEL)
     # Taste on CLIP's vectors (HOARD before 0.6) is not read any more.
     db.execute("DELETE FROM taste WHERE model != ?", (pindb.TAG_MODEL,))
     db.execute("DELETE FROM clusters WHERE model != ?", (pindb.TAG_MODEL,))
@@ -333,82 +339,97 @@ DUPLICATE_LIKENESS = 0.95
 
 def mark_duplicates(db) -> int:
     """Suggestions that are the same picture as one kept or an earlier
-    suggestion - the same post copied from site to site - get duplicate_of.
-    With CLIP's vectors by look (cosine >= 0.95), without them by the hash
-    most boorus name files by. What is kept or liked comes first, then the
-    oldest suggestion."""
+    suggestion - the same post copied from site to site - get duplicate_of:
+    by the hash most boorus name files by, and, with CLIP's vectors, by look
+    (cosine >= 0.95). What is kept comes first, then what is liked, then what
+    is hidden - its copies stay off the board with it - then the oldest."""
     from . import boorus
-    db.execute("UPDATE images SET duplicate_of = NULL")
     rows = db.execute(
         "SELECT images.id, images.kind, COALESCE(feedback.verdict, 0), images.file_url, images.local_path"
         " FROM images LEFT JOIN feedback ON feedback.image_id = images.id").fetchall()
-    order = sorted(rows, key=lambda r: (r[1] != "library", r[2] != 1, r[0]))
-    rank = {r[0]: i for i, r in enumerate(order)}
+    said = {1: 0, -1: 1, 0: 2}
+    order = sorted(rows, key=lambda r: (r[1] != "library", said[r[2]], r[0]))
+    vectors = dict(zip(*pindb.vectors(db, pindb.CLIP_MODEL))) if pindb.has_vectors(db, pindb.CLIP_MODEL) else {}
+    dim = len(next(iter(vectors.values()))) if vectors else 0
+    # The originals so far, filled from the top: their vectors and their ids.
+    originals = np.zeros((len(vectors), dim), dtype=np.float32)
+    original_ids: list[int] = []
+    first: dict[str, int] = {}
     marks = {}
-    if pindb.has_vectors(db, pindb.CLIP_MODEL):
-        ids, x = pindb.vectors(db, pindb.CLIP_MODEL)
-        ids = sorted(ids, key=rank.get) if ids else []
-        if ids:
-            by_id = dict(zip(*pindb.vectors(db, pindb.CLIP_MODEL)))
-            x = np.stack([by_id[i] for i in ids])
-            kinds = {r[0]: r[1] for r in rows}
-            originals = np.zeros(len(ids), dtype=bool)
-            for k, image_id in enumerate(ids):
-                if k and kinds[image_id] == "candidate":
-                    earlier = np.flatnonzero(originals[:k])
-                    if len(earlier):
-                        likeness = x[earlier] @ x[k]
-                        best = int(np.argmax(likeness))
-                        if likeness[best] >= DUPLICATE_LIKENESS:
-                            marks[image_id] = ids[earlier[best]]
-                            continue
-                originals[k] = True
-    else:
-        first = {}
-        for image_id, kind, _, file_url, local_path in order:
-            h = boorus.file_hash(file_url, local_path)
-            if not h:
-                continue
-            if h in first and kind == "candidate":
+    for image_id, kind, _, file_url, local_path in order:
+        h = boorus.file_hash(file_url, local_path)
+        x = vectors.get(image_id)
+        if kind == "candidate":
+            if h and h in first:
                 marks[image_id] = first[h]
-            else:
-                first.setdefault(h, image_id)
+                continue
+            if x is not None and original_ids:
+                likeness = originals[:len(original_ids)] @ x
+                best = int(np.argmax(likeness))
+                if likeness[best] >= DUPLICATE_LIKENESS:
+                    marks[image_id] = original_ids[best]
+                    if h:
+                        first.setdefault(h, original_ids[best])
+                    continue
+        if h:
+            first.setdefault(h, image_id)
+        if x is not None:
+            originals[len(original_ids)] = x
+            original_ids.append(image_id)
+    # Worked out first, so that the database is locked for the writing alone.
+    db.execute("UPDATE images SET duplicate_of = NULL WHERE duplicate_of IS NOT NULL")
     db.executemany("UPDATE images SET duplicate_of = ? WHERE id = ?", [(o, i) for i, o in marks.items()])
     db.commit()
     return len(marks)
 
 
-def train_taste(db, model_name: str):
-    ids, x, y, w = training_set(db, model_name)
+def train_taste(db, model_name: str, vectors=None):
+    """The taste model and the interests, on `vectors` (a picture's id to its
+    vector; the stored ones without). Everything is worked out first and
+    written in one go, vectors included: HOARD may be closed at any moment,
+    and weights over an older vocabulary would score pictures at random."""
+    if vectors is None:
+        ids, x, y, w = training_set(db, model_name)
+    else:
+        ids = sorted(vectors)
+        stacked = np.stack([vectors[i] for i in ids]) if ids else np.zeros((0, 0), dtype=np.float32)
+        ids, x, y, w = training_set(db, model_name, ids, stacked)
     positives, negatives = int(y.sum()), int(len(y) - y.sum())
+    model = auc = None
+    centroids, labels = [], np.zeros(0, dtype=int)
     if positives == 0:
         print("nothing kept or liked has tags or a vector yet; import first")
-        return
-    if negatives > 0:
-        model = taste.train_logistic(x, y, w)
-        # The score that means something: on pictures the model did not see.
-        check = taste.held_out(x, y, w)
-        auc = None if check is None or np.isnan(check[0]) else check[0]
-        db.execute("INSERT OR REPLACE INTO taste (model, weights, bias, positives, negatives, trained_at, auc)"
+    else:
+        if negatives > 0:
+            model = taste.train_logistic(x, y, w)
+            # The score that means something: on pictures the model did not see.
+            check = taste.held_out(x, y, w)
+            auc = None if check is None or np.isnan(check[0]) else check[0]
+            line = f"taste model: {positives} kept, {negatives} not"
+            if check is None:
+                line += "; too few pictures to test it on unseen ones"
+            else:
+                line += f"; on pictures it did not learn from (5-fold): AUC {check[0]:.2f}, accuracy {check[1]:.2f}"
+            print(line)
+        else:
+            print("no negatives yet (no candidates, no \"not for me\"): taste model skipped")
+        kept = x[y == 1]
+        centroids, labels = taste.kmeans(kept, taste.cluster_count(len(kept)))
+        print(f"{len(centroids)} interests, sizes {sorted(np.bincount(labels).tolist(), reverse=True)}")
+
+    if vectors is not None:
+        from . import tagnet
+        tagnet.store_tag_space(db, model_name, vectors)
+    db.execute("DELETE FROM taste WHERE model = ?", (model_name,))
+    db.execute("DELETE FROM clusters WHERE model = ?", (model_name,))
+    if model is not None:
+        db.execute("INSERT INTO taste (model, weights, bias, positives, negatives, trained_at, auc)"
                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
                    (model_name, pindb.to_blob(model.weights), model.bias, positives, negatives, pindb.now(), auc))
-        line = f"taste model: {positives} kept, {negatives} not"
-        if check is None:
-            line += "; too few pictures to test it on unseen ones"
-        else:
-            line += f"; on pictures it did not learn from (5-fold): AUC {check[0]:.2f}, accuracy {check[1]:.2f}"
-        print(line)
-    else:
-        print("no negatives yet (no candidates, no \"not for me\"): taste model skipped")
-
-    kept = x[y == 1]
-    centroids, labels = taste.kmeans(kept, taste.cluster_count(len(kept)))
-    db.execute("DELETE FROM clusters WHERE model = ?", (model_name,))
     for idx, centroid in enumerate(centroids):
         db.execute("INSERT INTO clusters VALUES (?, ?, ?, ?)",
                    (model_name, idx, pindb.to_blob(centroid), int((labels == idx).sum())))
     db.commit()
-    print(f"{len(centroids)} interests, sizes {sorted(np.bincount(labels).tolist(), reverse=True)}")
 
 
 def train_tag_network(db):
@@ -450,12 +471,6 @@ def guess_missing_tags(db, model: str):
     if quality:
         line += f" (tried on pictures with tags: {quality[0]:.0%} of guesses right, {quality[1]:.0%} of tags found)"
     print(line)
-
-
-def train_tags(db, model: str):
-    """The tag network and guessed tags (kept for older callers)."""
-    train_tag_network(db)
-    guess_missing_tags(db, model)
 
 
 def cmd_capabilities(args, db):
@@ -549,6 +564,11 @@ def main(argv=None):
     db = pindb.connect()
     try:
         args.run(args, db)
+    except (OSError, ValueError, RuntimeError, sqlite3.OperationalError) as error:
+        # A failed download, a full disk, a busy database: the line says it.
+        if os.environ.get("HOARD_DEBUG"):
+            raise
+        sys.exit(f"{type(error).__name__}: {error}")
     finally:
         db.close()
 

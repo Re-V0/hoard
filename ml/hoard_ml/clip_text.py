@@ -29,7 +29,7 @@ import regex
 import torch
 from torch import nn
 
-from . import clip_vision, paths
+from . import USER_AGENT, clip_vision, paths
 
 VOCAB_FILE = "bpe_simple_vocab_16e6.txt.gz"
 VOCAB_URL = ("https://raw.githubusercontent.com/openai/CLIP/3bee28119e6b28e75b82b811b87b56935314e6a5/clip/"
@@ -55,7 +55,7 @@ def fetch_vocab(progress=print) -> Path:
     if target.exists():
         return target
     progress(f"downloading CLIP's tokenizer vocabulary ({VOCAB_SIZE / 1e6:.1f} MB) from {VOCAB_URL}")
-    request = urllib.request.Request(VOCAB_URL, headers={"User-Agent": "hoard (personal prototype)"})
+    request = urllib.request.Request(VOCAB_URL, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=60) as response:
         data = response.read()
     if git_blob_id(data) != VOCAB_GIT_BLOB:
