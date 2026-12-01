@@ -7,8 +7,9 @@
 hoard; HOARD learns from it what you like and finds more.
 
 A board of pictures in the Pinterest manner: "for you", built from what you
-already keep, and "more like this" on every picture. Prototype; private for
-now.
+already keep, and "more like this" on every picture. Taste is learnt on your
+computer, from your pictures' tags. What is sent, and where, is under
+[What goes over the network](#what-goes-over-the-network).
 
 Two halves that share one SQLite file:
 
@@ -136,7 +137,7 @@ are and whose, and asks; see [Models and licences](#models-and-licences).
 
 Needs Qt 6 (Widgets, Sql, Concurrent, LinguistTools), CMake 3.21+, Python 3
 with numpy and Pillow. The CLIP add-on also wants PyTorch (CPU is enough)
-and, for descriptions, regex; the tests run it too.
+and, for descriptions, regex.
 
 ```bash
 cmake -S . -B build -G Ninja && cmake --build build
@@ -181,16 +182,16 @@ B.LAIR_QT's own Flatpak.
 `cmake --install build` puts HOARD where a desktop finds it, under the app
 ID `io.gitlab.re_v0.Hoard`: the binary, the `.desktop` file, the AppStream
 metainfo, the icons (full colour and symbolic) and the Python half in
-`share/hoard`. On Arch, `makepkg -si` next to the PKGBUILD packages the
-working tree and installs it.
+`share/hoard`. On Arch, `makepkg -si` next to the PKGBUILD builds the released
+tag and installs it.
 
 Translations: English is in the code; `app/translations/hoard_{pl,de,da,ru}.ts`
-hold the others and `hoard_en.ts` only the English plurals.
-`cmake --build build -t update_translations` refreshes them from the code.
+hold the others and `hoard_en.ts` only the English plurals. The files are
+formatted by hand: add entries by hand too, as `update_translations` (lupdate)
+would rewrite every line.
 
-`embed --again` makes every vector anew, not only the missing ones: needed
-once for a database embedded before library pictures were seen as
-previews (anything from before this was noted here).
+`embed --again` makes every CLIP vector anew, not only the missing ones.
+`HOARD_DEBUG=1` shows the whole traceback of a command that failed.
 
 ## How it ranks
 
@@ -264,14 +265,35 @@ the pictures' full tag sets are.
 - B.LAIR_QT's settings are only read; its library database is written only
   by "Save to the library".
 
+## What goes over the network
+
+Nothing at all until you search: the start only reads the library.
+
+- **Find new** and **Look on the sites** search the ticked sites for tags - your
+  most typical ones, tags near them, or the tag or description's tags you
+  asked about - and download previews. With no site ticked nothing is asked.
+- **Danbooru** is also asked how common those tags are and which tags go with
+  them, whichever sites are ticked (but at least one); it stands in for all.
+- **Save** and **Copy** download the original from the site.
+- **The CLIP add-on** downloads its model and vocabulary once, after asking.
+
+Requests say `hoard/<version>` and nothing about you, unless you gave a site
+an account, a cookie or a user agent of its own. A cookie goes to that site's
+own servers alone, and neither it nor a key sent as a header follows a
+redirect to another server. Only http(s) addresses are read. An account's key
+is kept as text in `~/.config/hoard/custom_sources.json`, readable by you alone.
+
+A Python plugin is a program you chose to run, with your rights.
+
 ## Tests
 
 ```bash
 ctest --test-dir build --output-on-failure
 ```
 
-Both halves, no network, no model: the vision transformer runs on random
-weights, the Danbooru client on canned answers, the window offscreen.
+Both halves, no model and no network but the machine's own: the vision
+transformer runs on random weights, the Danbooru client on canned answers,
+the window offscreen. Without PyTorch and regex the add-on's tests are skipped.
 
 ## Models and licences
 
@@ -289,5 +311,5 @@ HOARD is Copyright (c) 2026 re-v0, Mozilla Public License 2.0 — see
   calls CLIP a research model: deployed use is out of its intended scope,
   surveillance and facial recognition always. Those are recommendations,
   not licence terms. HOARD uses it locally, on the user's own pictures.
-- The pictures from Danbooru belong to their artists; HOARD only keeps
+- The pictures from the sites belong to their artists; HOARD only keeps
   previews for the user's own board.

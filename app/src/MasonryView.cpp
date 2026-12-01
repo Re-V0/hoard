@@ -234,8 +234,12 @@ void MasonryView::setItems(const QVector<Pin> *pins, const QVector<int> &items, 
     // Pictures stay cached by pin id; only those of another size reload.
     ++m_generation;
     m_loading.clear();
+    // A file that could not be read may be there by now.
+    m_failed.clear();
+    m_layout.cards.clear(); // the old pictures' places: nothing is under the mouse yet
     verticalScrollBar()->setValue(0);
     relayout();
+    hoverAgain();
 }
 
 void MasonryView::appendItems(const QVector<int> &items)
@@ -271,6 +275,7 @@ void MasonryView::removePin(int pinIndex)
     m_hovered = -1;
     m_hoveredButton = -1;
     relayout();
+    hoverAgain();
 }
 
 QRect MasonryView::cardRect(int item) const
@@ -310,14 +315,33 @@ void MasonryView::resizeEvent(QResizeEvent *event)
 
 void MasonryView::scrollContentsBy(int, int)
 {
+    hoverAgain();
     viewport()->update();
     checkNearEnd();
+}
+
+void MasonryView::hoverAgain()
+{
+    if (m_mouse && m_pins)
+        hoverAt(*m_mouse);
+}
+
+void MasonryView::hoverAt(const QPoint &viewportPos)
+{
+    const int pin = pinAt(viewportPos);
+    const int button = buttonAt(pin, viewportPos);
+    if (pin != m_hovered || button != m_hoveredButton) {
+        m_hovered = pin;
+        m_hoveredButton = button;
+        viewport()->setCursor(pin >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        viewport()->update();
+    }
 }
 
 int MasonryView::pinAt(const QPoint &viewportPos) const
 {
     const QPoint content = viewportPos + QPoint(0, verticalScrollBar()->value());
-    for (int item = 0; item < m_layout.cards.size(); ++item) {
+    for (int item = 0; item < m_layout.cards.size() && item < m_items.size(); ++item) {
         if (m_layout.cards.at(item).contains(content))
             return m_items.at(item);
     }
@@ -436,23 +460,17 @@ void MasonryView::paintEvent(QPaintEvent *)
 
 void MasonryView::mouseMoveEvent(QMouseEvent *event)
 {
-    const QPoint pos = event->position().toPoint();
-    const int pin = pinAt(pos);
-    const int button = buttonAt(pin, pos);
-    if (pin != m_hovered || button != m_hoveredButton) {
-        m_hovered = pin;
-        m_hoveredButton = button;
-        viewport()->setCursor(pin >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
-        viewport()->update();
-    }
+    m_mouse = event->position().toPoint();
+    hoverAt(*m_mouse);
     // The keys act on the card under the mouse.
-    if (pin >= 0 && !hasFocus() && window()->isActiveWindow())
+    if (m_hovered >= 0 && !hasFocus() && window()->isActiveWindow())
         setFocus(Qt::MouseFocusReason);
 }
 
 void MasonryView::leaveEvent(QEvent *event)
 {
     QAbstractScrollArea::leaveEvent(event);
+    m_mouse.reset();
     m_hovered = -1;
     m_hoveredButton = -1;
     viewport()->update();

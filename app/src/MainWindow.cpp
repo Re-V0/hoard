@@ -165,6 +165,8 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
     titleFont.setPointSizeF(titleFont.pointSizeF() * 1.4);
     titleFont.setBold(true);
     m_title->setFont(titleFont);
+    // Descriptions, tags and sites' names are shown as they are.
+    m_title->setTextFormat(Qt::PlainText);
     m_title->setContentsMargins(14, 0, 14, 0);
     layout->addWidget(m_title);
     layout->addWidget(m_board, 1);
@@ -238,6 +240,10 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
         updatePageControlsEnabled();
     });
     connect(m_moreButton, &QPushButton::clicked, this, [this]() {
+        if (m_view.mode != Mode::Feed && Library::suggestFrom().isEmpty()) {
+            statusBar()->showMessage(tr("No site chosen: “Find new” only reads the library."));
+            return;
+        }
         if (m_view.mode == Mode::Search) {
             // The tags closest to the description, searched on the sites.
             if (!QFileInfo(Library::vocabFile()).isFile())
@@ -430,7 +436,9 @@ QList<QStringList> MainWindow::plan(bool fetchCandidates)
     }
     QList<QStringList> commands{library.importCommand()};
     // Which tags go with the user's, from Danbooru: asked once per tag.
-    if (fetchCandidates) {
+    // With no site chosen nothing is asked of any: "fetch" without a site
+    // would take Danbooru.
+    if (fetchCandidates && !Library::suggestFrom().isEmpty()) {
         commands.append(Library::learnTagsCommand());
         commands.append(Library::fetchCommand());
     }
@@ -694,7 +702,8 @@ void MainWindow::display(const View &view, bool remember)
             if (!tags.split(QLatin1Char(' '), Qt::SkipEmptyParts).contains(view.query))
                 continue;
             float score = pin.isLibrary() ? 1.0f : 0.5f;
-            if (m_store.taste().isValid() && pin.vectorRow >= 0)
+            if (m_store.taste().isValid() && pin.vectorRow >= 0
+                && int(m_store.taste().weights.size()) == m_store.vectors().dim)
                 score = m_store.taste().score(m_store.vectors().row(pin.vectorRow));
             scored.emplace_back(score, i);
         }
@@ -1029,6 +1038,10 @@ void MainWindow::refresh(bool newDraw)
     // has run keeps the draw, so the board does not reshuffle by itself.
     if (newDraw)
         m_feedSeed = QRandomGenerator::global()->generate();
+    const QVector<qint64> before = itemIds();
+    const int from = m_from;
+    const int end = m_shown;
+    const int scroll = m_board->verticalScrollBar()->value();
     m_store.reload();
     m_blacklist = Ranker::loadBlacklist(Library::ownBlacklist());
     View view{m_view.mode, -1, m_view.pinId, 0, m_view.query, m_view.seed};
@@ -1037,17 +1050,31 @@ void MainWindow::refresh(bool newDraw)
     // The endless board keeps as much loaded as it had.
     if (Library::endlessBoard())
         view.page = m_view.page;
+    const int page = m_view.page;
     display(view, false);
     rebindHistory();
+    // Nothing new (the quiet look at the library after the start): the board
+    // stays where the user has got to.
+    if (!newDraw && itemIds() == before) {
+        m_view.page = page;
+        showRange(from, end);
+        m_board->verticalScrollBar()->setValue(scroll);
+    }
+}
+
+QVector<qint64> MainWindow::itemIds() const
+{
+    QVector<qint64> ids;
+    ids.reserve(m_allItems.size());
+    for (const int index : std::as_const(m_allItems))
+        ids.append(m_store.pins().at(index).id);
+    return ids;
 }
 
 void MainWindow::reload()
 {
     // The same pictures, by id: indices change with the reload.
-    QVector<qint64> ids;
-    ids.reserve(m_allItems.size());
-    for (const int index : std::as_const(m_allItems))
-        ids.append(m_store.pins().at(index).id);
+    const QVector<qint64> ids = itemIds();
     const int scroll = m_board->verticalScrollBar()->value();
     const int from = m_from;
     const int end = m_shown;
@@ -1165,10 +1192,13 @@ void MainWindow::undo()
 void MainWindow::save(int pinIndex)
 {
     const Pin &pin = m_store.pins().at(pinIndex);
-    if (pin.isLibrary() || pin.postId.isEmpty())
+    if (pin.isLibrary() || pin.postId.isEmpty() || m_saving.contains(pin.id))
         return;
     const QString name = describe(pin);
-    runJob({Library::saveCommand(pin.id), [this, name](bool ok, const QString &) {
+    if (!pythonHook)
+        m_saving.insert(pin.id);
+    runJob({Library::saveCommand(pin.id), [this, name, id = pin.id](bool ok, const QString &) {
+                m_saving.remove(id);
                 statusBar()->showMessage(ok ? tr("Saved %1 to the library.").arg(name)
                                             : tr("Saving failed - details in the ML log."), 5000);
             }});
@@ -1217,20 +1247,29 @@ void MainWindow::copyPicture(int pinIndex)
 void MainWindow::openMenu(int pinIndex, const QPoint &globalPos)
 {
     const Pin pin = m_store.pins().at(pinIndex);
+    // Python may finish while the menu is open, and the pictures are read
+    // anew: the one clicked is found again by its id.
+    const auto withPin = [this, id = pin.id](const std::function<void(int)> &action) {
+        return [this, id, action]() {
+            const int index = m_store.indexOfId(id);
+            if (index >= 0)
+                action(index);
+        };
+    };
     QMenu menu(this);
-    menu.addAction(pin.verdict > 0 ? tr("Unlike") : tr("Like"), this, [this, pinIndex, liked = pin.verdict > 0]() {
-        judge(pinIndex, liked ? 0 : 1);
-    })->setShortcut(Qt::Key_L);
+    menu.addAction(pin.verdict > 0 ? tr("Unlike") : tr("Like"), this, withPin([this, liked = pin.verdict > 0](int index) {
+        judge(index, liked ? 0 : 1);
+    }))->setShortcut(Qt::Key_L);
     if (!pin.isLibrary()) {
-        menu.addAction(pin.verdict < 0 ? tr("Show again") : tr("Hide"), this, [this, pinIndex, hidden = pin.verdict < 0]() {
-            judge(pinIndex, hidden ? 0 : -1);
-        })->setShortcut(Qt::Key_X);
+        menu.addAction(pin.verdict < 0 ? tr("Show again") : tr("Hide"), this, withPin([this, hidden = pin.verdict < 0](int index) {
+            judge(index, hidden ? 0 : -1);
+        }))->setShortcut(Qt::Key_X);
     }
-    menu.addAction(tr("Similar"), this, [this, pinIndex]() { showSimilar(pinIndex); });
+    menu.addAction(tr("Similar"), this, withPin([this](int index) { showSimilar(index); }));
     menu.addSeparator();
     if (!pin.isLibrary() && !pin.postId.isEmpty())
-        menu.addAction(tr("Save"), this, [this, pinIndex]() { save(pinIndex); })->setShortcut(Qt::Key_S);
-    menu.addAction(tr("Copy"), this, [this, pinIndex]() { copyPicture(pinIndex); })->setShortcut(QKeySequence::Copy);
+        menu.addAction(tr("Save"), this, withPin([this](int index) { save(index); }))->setShortcut(Qt::Key_S);
+    menu.addAction(tr("Copy"), this, withPin([this](int index) { copyPicture(index); }))->setShortcut(QKeySequence::Copy);
     if (!pin.postUrl.isEmpty()) {
         menu.addAction(tr("Copy link"), this, [url = pin.postUrl]() { QGuiApplication::clipboard()->setText(url); });
     }
@@ -1240,8 +1279,10 @@ void MainWindow::openMenu(int pinIndex, const QPoint &globalPos)
         });
     }
     menu.addSeparator();
-    if (!pin.postUrl.isEmpty())
-        menu.addAction(tr("Open post"), this, [url = pin.postUrl]() { QDesktopServices::openUrl(QUrl(url)); });
+    // The address comes from a site or a plugin: a web page, or nothing.
+    const QUrl post(pin.postUrl);
+    if (post.scheme() == QLatin1String("https") || post.scheme() == QLatin1String("http"))
+        menu.addAction(tr("Open post"), this, [post]() { QDesktopServices::openUrl(post); });
     if (!pin.localPath.isEmpty()) {
         menu.addAction(tr("Open file"), this, [path = pin.localPath]() {
             QDesktopServices::openUrl(QUrl::fromLocalFile(path));
@@ -1266,14 +1307,16 @@ void MainWindow::openMenu(int pinIndex, const QPoint &globalPos)
         QMenu *tagMenu = menu.addMenu(pin.tags.isEmpty() && !pin.guessedTags.isEmpty() ? tr("Tags (guessed)") : tr("Tags"));
         tagMenu->setObjectName(QStringLiteral("tagMenu"));
         tagMenu->setToolTipsVisible(true);
+        // "&" in a menu underlines the letter after it.
+        const auto label = [](QString tag) { return tag.replace(QLatin1Char('&'), QLatin1String("&&")); };
         for (const QString &tag : ownTags.mid(0, kTagsInMenu))
-            tagMenu->addAction(tag, this, [this, tag]() { showTag(tag); });
+            tagMenu->addAction(label(tag), this, [this, tag]() { showTag(tag); });
         if (ownTags.size() > kTagsInMenu)
             tagMenu->addAction(tr("…and %n more", nullptr, int(ownTags.size() - kTagsInMenu)))->setEnabled(false);
         if (!related.isEmpty()) {
             tagMenu->addSection(tr("Related"));
             for (const QString &tag : related) {
-                tagMenu->addAction(tag, this, [this, tag]() { showTag(tag); })
+                tagMenu->addAction(label(tag), this, [this, tag]() { showTag(tag); })
                     ->setToolTip(tr("Goes with this picture's tags; a click shows it, and the sites can be searched for it"));
             }
         }
@@ -1354,6 +1397,27 @@ QProcessEnvironment MainWindow::pythonEnvironment() const
     return env;
 }
 
+void MainWindow::couldNotStart(int laneIndex, const Job &job)
+{
+    PythonLane &lane = m_lanes[laneIndex];
+    m_log->appendPlainText(tr("python3 could not be started: %1").arg(lane.process->errorString()));
+    if (QDockWidget *dock = findChild<QDockWidget *>(QStringLiteral("mlLogDock")))
+        dock->show();
+    lane.process->deleteLater();
+    lane.process = nullptr;
+    // Nor will what waits behind it.
+    QList<Job> all{job};
+    all += lane.queue;
+    lane.queue.clear();
+    statusBar()->showMessage(tr("“%1” failed - details in the ML log.").arg(job.arguments.value(0)));
+    for (const Job &failed : std::as_const(all)) {
+        if (failed.done)
+            failed.done(false, {});
+    }
+    if (!lane.process)
+        runNext(laneIndex);
+}
+
 void MainWindow::runNext(int laneIndex)
 {
     PythonLane &lane = m_lanes[laneIndex];
@@ -1374,20 +1438,23 @@ void MainWindow::runNext(int laneIndex)
     if (!keepsTheView(job.arguments))
         lane.refreshAfter = true;
     lane.output.clear();
+    lane.decoder.resetState();
     QProcess *process = new QProcess(this);
     lane.process = process;
     process->setWorkingDirectory(Library::mlDirectory());
     process->setProcessChannelMode(QProcess::MergedChannels);
     process->setProcessEnvironment(pythonEnvironment());
     connect(process, &QProcess::readyRead, this, [this, process, laneIndex]() {
-        const QString text = QString::fromUtf8(process->readAll());
+        const QString text = m_lanes[laneIndex].decoder.decode(process->readAll());
         m_lanes[laneIndex].output += text;
         m_log->appendPlainText(text.trimmed());
     });
-    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart)
-            m_log->appendPlainText(tr("python3 could not be started: %1").arg(process->errorString()));
-    });
+    // A process that did not start does not finish either. Queued: this may
+    // come from within start().
+    connect(process, &QProcess::errorOccurred, this, [this, process, job, laneIndex](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart && m_lanes[laneIndex].process == process)
+            couldNotStart(laneIndex, job);
+    }, Qt::QueuedConnection);
     connect(process, &QProcess::finished, this, [this, process, job, laneIndex](int code, QProcess::ExitStatus status) {
         PythonLane &done = m_lanes[laneIndex];
         process->deleteLater();
@@ -1415,7 +1482,9 @@ void MainWindow::runNext(int laneIndex)
                                  done.queue.end());
             }
         }
-        runNext(laneIndex);
+        // What was done with the result may have started the next one.
+        if (!m_lanes[laneIndex].process)
+            runNext(laneIndex);
     });
     m_log->appendPlainText(QStringLiteral("$ python3 -m hoard_ml ") + job.arguments.join(QLatin1Char(' ')));
     if (!keepsTheView(job.arguments))

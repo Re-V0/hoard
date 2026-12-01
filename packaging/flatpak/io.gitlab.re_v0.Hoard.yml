@@ -91,6 +91,7 @@ modules:
     buildsystem: cmake-ninja
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
+      - -DHOARD_SOURCE_ML=OFF
     # ctest: the window offscreen, the Python half on the packages above.
     test-rule: test
     sources:

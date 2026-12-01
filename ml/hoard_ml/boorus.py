@@ -20,21 +20,21 @@ import math
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
 import urllib.parse
 import urllib.request
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 from PIL import Image
 
+from . import USER_AGENT
 from . import db as pindb
 from . import paths
 from . import sources as sites
 
 SITE = "Danbooru"
 BASE = "https://danbooru.donmai.us"
-USER_AGENT = "hoard/0.7.3 (personal prototype)"
 SKIPPED_EXTENSIONS = {"mp4", "webm", "zip", "swf", "mkv", "mov"}
 PREVIEW_SIZE = 360
 # How deep one search goes when the first pages hold nothing new.
@@ -46,6 +46,8 @@ PREVIEW_TIMEOUT = 15
 # A site failing this many times in a row is left for this fetch: Ponybooru
 # once timed out on 65 pictures in a row, half an hour for nothing.
 GIVE_UP_AFTER = 3
+# No answer or picture is larger; whatever sends more is cut off.
+MAX_BYTES = 512 << 20
 
 # Tags on a large share of all posts describe nothing in particular.
 TOO_COMMON = 1_500_000
@@ -72,8 +74,6 @@ class Polite:
 API = Polite(1.0)
 IMAGES = Polite(0.25)
 _per_host: dict[tuple[str, str], Polite] = {}
-
-
 _per_host_lock = threading.Lock()
 
 
@@ -86,16 +86,55 @@ def limiter_for(url: str, kind: str) -> Polite:
         return _per_host[key]
 
 
+def _web(url: str) -> bool:
+    return urllib.parse.urlparse(url).scheme.lower() in ("http", "https")
+
+
+def _origin(url: str) -> tuple:
+    parts = urllib.parse.urlparse(url)
+    return parts.scheme, parts.hostname, parts.port
+
+
+class _Redirects(urllib.request.HTTPRedirectHandler):
+    """urllib passes every header on to wherever it is sent; a cookie or a
+    key is for the server it was meant for."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None:
+            if not _web(new.full_url):
+                raise OSError(f"redirected to {urllib.parse.urlparse(new.full_url).scheme}:, not followed")
+            if _origin(new.full_url) != _origin(req.full_url):
+                for name in ("Cookie", "Authorization"):
+                    new.remove_header(name)
+        return new
+
+
+_opener = urllib.request.build_opener(_Redirects)
+
+
 def get(url: str, limiter: Polite, headers: dict | None = None, timeout: float = 30) -> bytes:
-    """A page or a file. Any failure on the way - a refused connection, a
-    timeout, an answer cut off half-way (http.client.IncompleteRead, which is
-    not an OSError) - comes out as an OSError, which every caller handles."""
+    """A page or a file, from the web only: the addresses come from the
+    sites, and urllib would read file:// ones off this computer. Any failure
+    on the way - a refused connection, a timeout, an answer cut off half-way
+    (http.client.IncompleteRead, which is not an OSError) - comes out as an
+    OSError, which every caller handles."""
+    if not _web(url):
+        raise OSError(f"not a web address: {url[:200]}")
     limiter.wait()
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read()
-    except http.client.HTTPException as error:
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
+        with _opener.open(request, timeout=timeout) as response:
+            length = response.headers.get("Content-Length") or ""
+            if length.isdigit():
+                if int(length) > MAX_BYTES:
+                    raise OSError(f"{int(length) >> 20} MB are too many")
+                return response.read()  # all of it, or IncompleteRead
+            data = response.read(MAX_BYTES + 1)
+            if len(data) > MAX_BYTES:
+                raise OSError(f"more than {MAX_BYTES >> 20} MB are too many")
+            return data
+    except (http.client.HTTPException, ValueError) as error:
         raise OSError(f"{urllib.parse.urlparse(url).hostname}: {type(error).__name__}") from error
 
 
@@ -105,17 +144,22 @@ def tag_counts(names: list[str], log=None) -> dict[str, int]:
     that fails (Danbooru can take half a minute for a hundred tags) is
     left out, not the whole."""
     counts = {}
+    failures = 0  # in a row
     for start in range(0, len(names), 100):
         chunk = names[start:start + 100]
         query = urllib.parse.urlencode({"search[name_comma]": ",".join(chunk), "limit": 1000,
                                         "only": "name,post_count"})
         try:
             for tag in json.loads(get(f"{BASE}/tags.json?{query}", API)):
-                counts[tag["name"]] = tag["post_count"]
-        except (OSError, ValueError) as error:
+                counts[tag["name"]] = int(tag["post_count"])
+        except (OSError, ValueError, KeyError, TypeError) as error:
             if log:
                 log(f"  tag counts {start + 1}-{start + len(chunk)}: {error}")
+            failures += 1
+            if failures >= GIVE_UP_AFTER:
+                break
             continue
+        failures = 0
         # Asked and not there: Danbooru does not know the tag.
         for name in chunk:
             counts.setdefault(name, 0)
@@ -215,10 +259,13 @@ def save_preview(url: str, source: str, post_id: str, headers: dict | None = Non
     target = target_dir / f"{file_stem(source, post_id).lower()}.jpg"
     if not target.exists():
         data = get(url, limiter_for(url, "images"), headers, timeout=PREVIEW_TIMEOUT)
-        with Image.open(io.BytesIO(data)) as image:
-            image.seek(0)
-            picture = image.convert("RGB")
-        picture.thumbnail((PREVIEW_SIZE, PREVIEW_SIZE), Image.Resampling.LANCZOS)
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                image.seek(0)
+                picture = image.convert("RGB")
+            picture.thumbnail((PREVIEW_SIZE, PREVIEW_SIZE), Image.Resampling.LANCZOS)
+        except Exception as error:  # Pillow raises nearly anything on a broken file
+            raise OSError(f"not a picture: {type(error).__name__}") from error
         partial = target.with_suffix(".part")
         picture.save(partial, "JPEG", quality=85)
         partial.rename(target)
@@ -295,7 +342,6 @@ def _fetch(db, searches, per_query, ratings, blacklist_for, chosen, log, searche
         if not site_searches:
             continue
         log(f"{source.name}: searching for " + ", ".join(" ".join(s) for s in site_searches))
-        tagnet.mark_searched(db, {t for s in site_searches for t in s})
         known = {row[0] for row in db.execute("SELECT post_id FROM images WHERE source = ?", (source.name,))}
         jobs.append((source, site_searches, blacklist, known))
     if not jobs:
@@ -311,15 +357,19 @@ def _fetch(db, searches, per_query, ratings, blacklist_for, chosen, log, searche
     added = copies = 0
     # Every site at once: each keeps its own pace towards its own server.
     with ThreadPoolExecutor(max_workers=min(MAX_SITES_AT_ONCE, len(jobs))) as pool:
-        futures = [pool.submit(_collect, source, site_searches, per_query, ratings, blacklist, known, say)
-                   for source, site_searches, blacklist, known in jobs]
+        futures = {pool.submit(_collect, source, site_searches, per_query, ratings, blacklist, known, say): source
+                   for source, site_searches, blacklist, known in jobs}
         for future in as_completed(futures):
             # One site failing in a way nobody foresaw costs that site only.
             try:
-                source, found = future.result()
-            except Exception as error:  # noqa: BLE001 - logged, the rest goes on
-                log(f"a site failed: {type(error).__name__}: {error}")
+                found, searched = future.result()
+            except (Exception, SystemExit) as error:  # a plugin may exit; logged, the rest goes on
+                log(f"a site failed: {futures[future].name}: {type(error).__name__}: {error}")
                 continue
+            source = futures[future]
+            # Only what was asked: without a connection nothing was, and the
+            # tags stay new for the next time.
+            tagnet.mark_searched(db, searched)
             for post, thumb, width, height in found:
                 h = file_hash(post.file_url, post.preview_url)
                 if h and h in hashes:
@@ -340,13 +390,14 @@ def _fetch(db, searches, per_query, ratings, blacklist_for, chosen, log, searche
 
 def _collect(source, site_searches, per_query, ratings, blacklist, known, log):
     """One site's part of a fetch, in a thread of its own: the posts found
-    and their pictures, saved to the cache. Writes nothing to the database."""
-    headers = source.headers(USER_AGENT)
+    with their pictures, saved to the cache, and the tags the site was asked
+    for. Writes nothing to the database."""
     known = set(known)
     found_posts = []
+    searched = set()
 
     def fetch(url, extra_headers):
-        return get(url, limiter_for(url, "api"), {**headers, **extra_headers})
+        return get(url, limiter_for(url, "api"), {**source.headers(USER_AGENT, url), **extra_headers})
 
     failures = 0  # in a row
 
@@ -367,10 +418,11 @@ def _collect(source, site_searches, per_query, ratings, blacklist, known, log):
         for page in range(1, MAX_PAGES + 1):
             try:
                 posts = sites.search(source, search, page, per_query, fetch)
-            except (OSError, ValueError, sites.SourceError) as error:
+            except (Exception, SystemExit) as error:  # a plugin's code may raise anything
                 failed(f"searching {tag}", error)
                 break
             failures = 0
+            searched.update(search)
             found += len(posts)
             for post in posts:
                 if failures >= GIVE_UP_AFTER:
@@ -378,8 +430,9 @@ def _collect(source, site_searches, per_query, ratings, blacklist, known, log):
                 if post.id in known or not acceptable(post, ratings, blacklist):
                     continue
                 try:
-                    thumb, width, height = save_preview(post.preview_url, source.name, post.id, headers)
-                except (OSError, ValueError, Image.DecompressionBombError) as error:
+                    thumb, width, height = save_preview(post.preview_url, source.name, post.id,
+                                                        source.headers(USER_AGENT, post.preview_url))
+                except (OSError, ValueError) as error:
                     failed(f"picture of {post.id}", error)
                     continue
                 failures = 0
@@ -389,7 +442,7 @@ def _collect(source, site_searches, per_query, ratings, blacklist, known, log):
             if failures >= GIVE_UP_AFTER or new >= per_query // 2 or len(posts) < per_query:
                 break
         log(f"  {source.name}, {tag}: {found} found, {new} new")
-    return source, found_posts
+    return found_posts, searched
 
 
 def related_tags(tag: str, limit: int = 25) -> list[tuple[str, float]]:
@@ -410,7 +463,7 @@ def learn_related(db, tags: list[str], most: int, log=print) -> int:
     """Asks Danbooru for the related tags of those not asked yet (at most
     `most` this time). Returns how many tags were asked."""
     known = {row[0] for row in db.execute("SELECT DISTINCT tag FROM related_tags")}
-    asked = 0
+    asked = failures = 0
     for tag in tags:
         if tag in known:
             continue
@@ -420,7 +473,11 @@ def learn_related(db, tags: list[str], most: int, log=print) -> int:
             pairs = related_tags(tag)
         except (OSError, ValueError) as error:
             log(f"  {tag}: {error}")
+            failures += 1
+            if failures >= GIVE_UP_AFTER:
+                break
             continue
+        failures = 0
         # A row even without pairs, so the tag is not asked again.
         rows = pairs or [(tag, 0.0)]
         db.executemany("INSERT OR REPLACE INTO related_tags (tag, other, strength, fetched_at) VALUES (?, ?, ?, ?)",

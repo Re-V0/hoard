@@ -17,6 +17,8 @@
 #include <QSize>
 #include <QVector>
 
+#include <optional>
+
 // Where the cards go: columns of equal width, each card as tall as its
 // picture's proportions make it, each placed in the column that is
 // shortest so far - the Pinterest layout.
@@ -102,6 +104,9 @@ private:
     QRect cardRect(int item) const;
     // The button under a point of a card, or -1 (an index into actionsFor).
     int buttonAt(int pinIndex, const QPoint &viewportPos) const;
+    // What is under the mouse now: the board has moved under it.
+    void hoverAgain();
+    void hoverAt(const QPoint &viewportPos);
     void paintButtons(QPainter &painter, const Pin &pin, const QRect &card) const;
     static QString actionText(CardAction action, const Pin &pin);
 
@@ -116,4 +121,6 @@ private:
     int m_generation = 0;
     int m_hovered = -1;
     int m_hoveredButton = -1;
+    // Where the mouse is over the board, when it is.
+    std::optional<QPoint> m_mouse;
 };

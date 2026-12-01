@@ -76,29 +76,35 @@ def usable(tag: str) -> bool:
     return not META.match(tag)
 
 
+# The network works on a matrix of tags by tags: 6000 take 144 MB a copy,
+# and it needs a few. Beyond that the tags on the fewest pictures are left out.
+MOST_TAGS = 6000
+
+
 def build(documents: list[list[str]], dim: int = 64, min_count: int = 2,
           site_pairs: dict[tuple[str, str], float] | None = None, site_weight: float = 2.0,
-          evidence: float = 2.0) -> TagNet | None:
+          evidence: float = 2.0, most: int = MOST_TAGS) -> TagNet | None:
     """The network from the tags of pictures (one list per picture).
     site_pairs - how strongly a site says two tags go together, from 0 to 1
     (Danbooru's related tags) - are added to what the pictures say, so that
     a pair seen on one picture here is weighed against the whole site."""
     docs = [[t for t in set(doc) if usable(t)] for doc in documents]
     counts = Counter(t for doc in docs for t in doc)
-    tags = sorted(t for t, n in counts.items() if n >= min_count)
+    chosen = {t for t, n in counts.items() if n >= min_count}
     if site_pairs:
-        tags = sorted(set(tags) | {t for pair in site_pairs for t in pair if usable(t)})
+        chosen |= {t for pair in site_pairs for t in pair if usable(t)}
+    tags = sorted(sorted(chosen, key=lambda t: (-counts.get(t, 0), t))[:most])
     if len(tags) < 3:
         return None
     where = {t: i for i, t in enumerate(tags)}
     size = len(tags)
-    cooc = np.zeros((size, size), dtype=np.float64)
+    # Counts are exact in either; a large matrix in double would take gigabytes.
+    cooc = np.zeros((size, size), dtype=np.float64 if size <= WHOLE else np.float32)
     for doc in docs:
         rows = [where[t] for t in doc if t in where]
-        for a in rows:
-            for b in rows:
-                if a != b:
-                    cooc[a, b] += 1.0
+        if rows:
+            cooc[np.ix_(rows, rows)] += 1.0
+    np.fill_diagonal(cooc, 0.0)
     # A pair seen on one or two pictures says little: PMI gives rare pairs
     # the most weight, so it is scaled by how much was seen (n / (n + evidence)).
     ppmi = _ppmi(cooc) * (cooc / (cooc + evidence))
@@ -124,6 +130,10 @@ def build(documents: list[list[str]], dim: int = 64, min_count: int = 2,
     return TagNet(tags, vectors.astype(np.float32), np.array([counts.get(t, 0) for t in tags], dtype=np.float32))
 
 
+# A matrix of this size or less is decomposed whole.
+WHOLE = 1200
+
+
 def top_eigen(matrix: np.ndarray, count: int, oversample: int = 64, rounds: int = 8,
               seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
     """The `count` largest eigenvalues of a symmetric matrix and their
@@ -134,7 +144,7 @@ def top_eigen(matrix: np.ndarray, count: int, oversample: int = 64, rounds: int 
     with the matrix: 11 s for 5363 tags instead of 117, its related tags
     the exact ones' about seven times in ten (the rest near-ties)."""
     size = matrix.shape[0]
-    if size <= 1200:
+    if size <= WHOLE:
         values, vectors = np.linalg.eigh(matrix)
         order = np.argsort(values)[::-1][:count]
         return values[order], vectors[:, order]
@@ -321,13 +331,22 @@ def tag_space(documents: dict[int, list[str]], most: int = 2048, min_count: int 
     return vocabulary, vectors
 
 
-def write_tag_space(db, model: str) -> int:
-    """The pictures' tag-space vectors, made anew (the vocabulary changes)."""
+def picture_vectors(db) -> dict[int, np.ndarray]:
+    """Every picture's tag-space vector, made anew (the vocabulary changes)."""
     documents = {i: (tags or guessed).split() for i, tags, guessed in
                  db.execute("SELECT id, tags, guessed_tags FROM images")}
-    _, vectors = tag_space(documents)
+    return tag_space(documents)[1]
+
+
+def store_tag_space(db, model: str, vectors: dict[int, np.ndarray]) -> None:
+    """Not committed: what is learnt on the vectors goes in with them."""
     db.execute("DELETE FROM embeddings WHERE model = ?", (model,))
     db.executemany("INSERT INTO embeddings (image_id, model, vector) VALUES (?, ?, ?)",
                    [(i, model, pindb.to_blob(v)) for i, v in vectors.items()])
+
+
+def write_tag_space(db, model: str) -> int:
+    vectors = picture_vectors(db)
+    store_tag_space(db, model, vectors)
     db.commit()
     return len(vectors)

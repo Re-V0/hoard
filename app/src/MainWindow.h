@@ -19,6 +19,7 @@
 #include <QSet>
 #include <QStringList>
 #include <QVector>
+#include <QStringDecoder>
 
 #include <functional>
 
@@ -163,6 +164,10 @@ private:
     static Lane laneFor(const QStringList &arguments);
     bool pythonBusy() const;
     void runNext(int lane);
+    // python3 is not there: the job and all behind it fail.
+    void couldNotStart(int lane, const Job &job);
+    // The pictures of the view by id; their indices change with a reload.
+    QVector<qint64> itemIds() const;
     QProcessEnvironment pythonEnvironment() const;
     // Descriptions go to a Python process that stays: the model loads once.
     void describe(const QString &text);
@@ -211,6 +216,8 @@ private:
         QProcess *process = nullptr;
         QList<Job> queue;
         QString output;
+        // Letters of more than one byte may come in two parts.
+        QStringDecoder decoder{QStringDecoder::Utf8};
         // Whether what ran since the queue was last empty changes the view.
         bool refreshAfter = false;
     };
@@ -227,5 +234,7 @@ private:
     bool m_languagePending = false;
     // The last "not for me": the picture's id and what it was before.
     qint64 m_undoId = 0;
+    // Pictures being saved, so that pressing S twice saves once.
+    QSet<qint64> m_saving;
     int m_undoVerdict = 0;
 };
