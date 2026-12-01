@@ -51,7 +51,7 @@ Requires PyTorch and a one-time 338 MB model download. CPU inference is supporte
 
 Dependencies:
 
-- Qt6
+- Qt6 (base, tools, svg)
 - CMake >= 3.21
 - Ninja
 - Python 3
@@ -60,7 +60,7 @@ Dependencies:
 - PyTorch and regex (optional)
 
 ```sh
-cmake -S . -B build -G Ninja
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ./build/hoard
 ```
@@ -68,7 +68,7 @@ cmake --build build
 Install:
 
 ```sh
-cmake --install build
+sudo cmake --install build
 ```
 
 For Arch Linux, PKGBUILD is provided.
