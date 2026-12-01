@@ -1,0 +1,171 @@
+# Builds, tests and packages HOARD for Arch, Debian, Ubuntu and Fedora.
+#
+# Runs on every push to main (as a check: nothing is published) and is
+# called by release.yml for a tag, which then attaches the packages to the
+# GitHub release. Every job runs both test suites before packaging. The
+# CLIP add-on's tests are skipped: PyTorch is optional, and not installed.
+
+name: Build
+
+on:
+  push:
+    branches: [main, packages]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Commit or tag to build'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  # A tag when called by release.yml, otherwise the pushed commit.
+  REF: ${{ inputs.ref || github.sha }}
+  LANG: C.UTF-8
+
+jobs:
+  arch:
+    name: Arch Linux
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install build tools
+        run: pacman -Syu --noconfirm --needed base-devel git cmake ninja qt6-base qt6-svg qt6-tools hicolor-icon-theme python python-numpy python-pillow
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.REF }}
+          path: repo
+
+      # The PKGBUILD builds a release tag. Here it builds this exact checkout,
+      # so a push to main is tested before any tag for its version exists.
+      # makepkg refuses to run as root.
+      - name: Build, test, package
+        run: |
+          commit=$(git -C repo rev-parse HEAD)
+          mkdir pkgbuild
+          sed "s|^source=.*|source=(\"hoard::git+file://$GITHUB_WORKSPACE/repo#commit=$commit\")|" \
+            repo/PKGBUILD > pkgbuild/PKGBUILD
+          grep -q "#commit=$commit" pkgbuild/PKGBUILD
+          useradd -m builder
+          chown -R builder: .
+          cd pkgbuild
+          sudo -u builder makepkg --noconfirm
+
+      - name: Check the package
+        run: |
+          pacman -U --noconfirm pkgbuild/hoard-[0-9]*-x86_64.pkg.tar.zst
+          sh repo/packaging/check-installed.sh
+
+      # The name filter skips the hoard-debug package makepkg also builds.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arch
+          path: pkgbuild/hoard-[0-9]*-x86_64.pkg.tar.zst
+          if-no-files-found: error
+
+  deb:
+    name: ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    # One .deb per release: each ships a different Qt, and dpkg-shlibdeps
+    # writes the Qt version found at build time as the minimum.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Debian 13
+            image: debian:13
+            suffix: debian13
+          - label: Ubuntu 24.04
+            image: ubuntu:24.04
+            suffix: ubuntu24.04
+          - label: Ubuntu 26.04
+            image: ubuntu:26.04
+            suffix: ubuntu26.04
+    container: ${{ matrix.image }}
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git cmake ninja-build g++ dpkg-dev file \
+            python3 python3-numpy python3-pil \
+            qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools libqt6sql6-sqlite libgl-dev
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.REF }}
+
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DHOARD_SOURCE_ML=OFF
+          cmake --build build
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+
+      - name: Package
+        run: |
+          version=$(sed -n 's/^project(hoard VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          cd build
+          cpack -G DEB
+          mv "hoard_${version}_amd64.deb" "../hoard_${version}-${{ matrix.suffix }}_amd64.deb"
+
+      # Installs the package the way a user does, so a dependency that does
+      # not exist fails here.
+      - name: Check the package
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y ./hoard_*_amd64.deb
+          sh packaging/check-installed.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb-${{ matrix.suffix }}
+          path: hoard_*_amd64.deb
+          if-no-files-found: error
+
+  rpm:
+    name: Fedora ${{ matrix.release }}
+    runs-on: ubuntu-latest
+    # One .rpm per release, for the same reason as the .deb.
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['43', '44']
+    container: fedora:${{ matrix.release }}
+    steps:
+      - name: Install build tools
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            git cmake ninja-build gcc-c++ rpm-build python3 python3-numpy python3-pillow \
+            qt6-qtbase-devel qt6-qttools-devel qt6-linguist mesa-libGL-devel
+
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ env.REF }}
+
+      - name: Build and test
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DHOARD_SOURCE_ML=OFF
+          cmake --build build
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
+
+      # The file is already named for its release: hoard-<version>-1.fc44.x86_64.rpm.
+      - name: Package
+        run: |
+          cd build
+          cpack -G RPM
+          mv hoard-[0-9]*.fc${{ matrix.release }}.x86_64.rpm ..
+
+      - name: Check the package
+        run: |
+          dnf install -y ./hoard-[0-9]*.fc${{ matrix.release }}.x86_64.rpm
+          sh packaging/check-installed.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm-fedora${{ matrix.release }}
+          path: hoard-[0-9]*.fc${{ matrix.release }}.x86_64.rpm
+          if-no-files-found: error

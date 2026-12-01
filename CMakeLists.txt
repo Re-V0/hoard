@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(hoard VERSION 0.7.4 LANGUAGES CXX)
+project(hoard VERSION 0.7.5 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,10 +33,17 @@ target_include_directories(hoard_core PUBLIC app/src)
 # lrelease and built in under :/i18n. `cmake --build build -t update_translations`
 # refreshes the .ts files from the code - but rewrites every line of them;
 # they are formatted by hand.
+set(HOARD_TS_FILES app/translations/hoard_pl.ts app/translations/hoard_de.ts app/translations/hoard_da.ts
+                   app/translations/hoard_ru.ts)
+# Qt 6.4 (Ubuntu 24.04) has no PLURALS_TS_FILE; it only matters to lupdate.
+if(Qt6_VERSION VERSION_LESS 6.7)
+    list(APPEND HOARD_TS_FILES app/translations/hoard_en.ts)
+else()
+    set(HOARD_PLURALS PLURALS_TS_FILE app/translations/hoard_en.ts)
+endif()
 qt_add_translations(hoard_core
-    TS_FILES app/translations/hoard_pl.ts app/translations/hoard_de.ts app/translations/hoard_da.ts
-             app/translations/hoard_ru.ts
-    PLURALS_TS_FILE app/translations/hoard_en.ts
+    TS_FILES ${HOARD_TS_FILES}
+    ${HOARD_PLURALS}
     RESOURCE_PREFIX /i18n
     LUPDATE_OPTIONS -no-obsolete)
 target_link_libraries(hoard_core PUBLIC Qt6::Widgets Qt6::Sql Qt6::Concurrent)
@@ -81,3 +88,45 @@ if(BUILD_TESTING)
                  WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/ml)
     endif()
 endif()
+
+# Debian and Ubuntu: `cpack -G DEB` in the build folder, after building with
+# -DCMAKE_INSTALL_PREFIX=/usr. Library dependencies come from dpkg-shlibdeps;
+# the Python half and Qt's plugins (SQLite) it cannot see.
+set(CPACK_PACKAGE_NAME "hoard")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_VENDOR "re-v0")
+set(CPACK_PACKAGE_CONTACT "re-v0 <bird_of_hermes77@disroot.org>")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "A board of pictures that learns your taste")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/Re-V0/hoard")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
+set(CPACK_STRIP_FILES ON)
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "libqt6sql6-sqlite, python3 (>= 3.10), python3-numpy, python3-pil")
+# The icons are SVG; newer releases keep the plugin in a package of its own.
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-svg-plugins | libqt6svg6")
+# The CLIP add-on.
+set(CPACK_DEBIAN_PACKAGE_SUGGESTS "python3-torch, python3-regex, blairqt")
+
+# Fedora: `cpack -G RPM` likewise.
+set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
+set(CPACK_RPM_PACKAGE_RELEASE 1)
+set(CPACK_RPM_PACKAGE_RELEASE_DIST ON)
+set(CPACK_RPM_PACKAGE_LICENSE "MPL-2.0 AND MIT")
+set(CPACK_RPM_PACKAGE_DESCRIPTION
+    "Learns from the pictures you keep what you like, and fills a board with more of them from the booru sites you choose. Everything is learnt on your computer.")
+set(CPACK_RPM_PACKAGE_REQUIRES "qt6-qtbase, qt6-qtsvg, python3 >= 3.10, python3-numpy, python3-pillow")
+set(CPACK_RPM_PACKAGE_SUGGESTS "python3-torch, python3-regex")
+# Directories other packages own.
+set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
+    /usr/share/applications
+    /usr/share/metainfo
+    /usr/share/licenses
+    /usr/share/icons
+    /usr/share/icons/hicolor
+    /usr/share/icons/hicolor/scalable
+    /usr/share/icons/hicolor/scalable/apps
+    /usr/share/icons/hicolor/symbolic
+    /usr/share/icons/hicolor/symbolic/apps)
+include(CPack)
