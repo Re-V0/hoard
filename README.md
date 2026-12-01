@@ -8,6 +8,12 @@ Essentially a local Pinterest-like imageboard with its own recommendation system
 
 It learns from images you already have, fetches new ones from boorus and adjusts recommendations based on your feedback. All ML runs locally on your machine.
 
+![The feed](docs/screenshot-feed.webp)
+
+![The library](docs/screenshot-library.webp)
+
+<img src="docs/screenshot-card.png" width="260" alt="A card: like, hide, save, copy">
+
 ## Features
 
 - Personalised feed based on your image library.
@@ -105,4 +111,4 @@ Site credentials are stored locally in plaintext with restricted permissions. Py
 
 ## Licence
 
-[MPL-2.0](LICENSE). Third-party notices, CLIP's included: [NOTICE.md](NOTICE.md). The images belong to their artists.
+[MPL-2.0](LICENSE). Third-party notices, CLIP's included: [NOTICE.md](NOTICE.md). The images, those in the screenshots included, belong to their artists.
