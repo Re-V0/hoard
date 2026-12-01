@@ -1,4 +1,4 @@
-<img src="data/icons/hicolor/scalable/apps/io.gitlab.re_v0.Hoard.svg" width="96" align="right" alt="">
+<img src="data/icons/hicolor/scalable/apps/io.github.re_v0.Hoard.svg" width="96" align="right" alt="">
 
 # HOARD
 
@@ -173,14 +173,14 @@ python3 -m hoard_ml save ID --folder DIR   # an original into the library
 `original ID` fetches a suggestion's full-size file into the cache, where
 `save` later finds it.
 
-`packaging/flatpak/io.gitlab.re_v0.Hoard.yml` builds a Flatpak on the KDE
+`packaging/flatpak/io.github.re_v0.Hoard.yml` builds a Flatpak on the KDE
 runtime, with PyTorch's CPU build and the other Python packages as pinned
 wheels (not built here yet: it needs `flatpak-builder` and `org.kde.Sdk//6.10`).
 Inside it, HOARD finds B.LAIR_QT's files on the host, and those of
 B.LAIR_QT's own Flatpak.
 
 `cmake --install build` puts HOARD where a desktop finds it, under the app
-ID `io.gitlab.re_v0.Hoard`: the binary, the `.desktop` file, the AppStream
+ID `io.github.re_v0.Hoard`: the binary, the `.desktop` file, the AppStream
 metainfo, the icons (full colour and symbolic) and the Python half in
 `share/hoard`. On Arch, `makepkg -si` next to the PKGBUILD builds the released
 tag and installs it.

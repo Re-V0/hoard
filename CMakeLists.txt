@@ -53,7 +53,7 @@ target_link_libraries(hoard PRIVATE hoard_core)
 # Installed as GNOME expects it, under the app ID. The Python half goes to
 # <prefix>/share/hoard, where the binary looks for it before the source tree.
 include(GNUInstallDirs)
-set(HOARD_APP_ID io.gitlab.re_v0.Hoard)
+set(HOARD_APP_ID io.github.re_v0.Hoard)
 install(TARGETS hoard RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/${HOARD_APP_ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES data/${HOARD_APP_ID}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)

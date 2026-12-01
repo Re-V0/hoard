@@ -4,7 +4,7 @@ pkgver=0.7.4
 pkgrel=1
 pkgdesc="A board of pictures that learns your taste from your B.LAIR_QT library"
 arch=('x86_64')
-url="https://gitlab.com/re-v0/hoard"
+url="https://github.com/Re-V0/hoard"
 license=('MPL-2.0' 'MIT')
 depends=('qt6-base' 'qt6-svg' 'hicolor-icon-theme' 'python' 'python-numpy' 'python-pillow')
 # The CLIP add-on (likeness of pictures, search by description): HOARD

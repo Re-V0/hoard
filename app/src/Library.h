@@ -16,7 +16,7 @@
 // Everything the user chooses is kept in ~/.config/hoard/hoard.conf.
 namespace Library {
 
-inline constexpr char kAppId[] = "io.gitlab.re_v0.Hoard";
+inline constexpr char kAppId[] = "io.github.re_v0.Hoard";
 
 // B.LAIR_QT's files. Its settings, theme and sites are only read.
 QString blairqtDatabase();

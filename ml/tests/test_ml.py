@@ -1518,7 +1518,7 @@ class TrainingIsWhole(TempEnv):
         root = Path(__file__).resolve().parents[2]
         self.assertIn(f"project(hoard VERSION {__version__} ", (root / "CMakeLists.txt").read_text())
         self.assertIn(f"pkgver={__version__}\n", (root / "PKGBUILD").read_text())
-        self.assertIn(f'<release version="{__version__}"', (root / "data/io.gitlab.re_v0.Hoard.metainfo.xml").read_text())
+        self.assertIn(f'<release version="{__version__}"', (root / "data/io.github.re_v0.Hoard.metainfo.xml").read_text())
 
 
 if __name__ == "__main__":
