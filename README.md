@@ -8,7 +8,7 @@ Essentially a local Pinterest-like imageboard with its own recommendation system
 
 It learns from images you already have, fetches new ones from boorus and adjusts recommendations based on your feedback. All ML runs locally on your machine.
 
-![The feed](docs/screenshot-feed.webp)
+![More like this](docs/screenshot-similar.webp)
 
 ![The library](docs/screenshot-library.webp)
 
