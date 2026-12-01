@@ -109,7 +109,7 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
 {
     setWindowTitle(QStringLiteral("HOARD"));
     setWindowIcon(QIcon::fromTheme(QString::fromLatin1(Library::kAppId),
-                                   QIcon(QStringLiteral(":/icons/io.gitlab.re_v0.Hoard.svg"))));
+                                   QIcon(QStringLiteral(":/icons/io.github.re_v0.Hoard.svg"))));
     resize(1280, 860);
 
     auto *toolbar = addToolBar(tr("View"));

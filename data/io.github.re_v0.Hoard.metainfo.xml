@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Copyright (c) 2026 re-v0 -->
 <component type="desktop-application">
-  <id>io.gitlab.re_v0.Hoard</id>
+  <id>io.github.re_v0.Hoard</id>
   <name>HOARD</name>
   <summary>A board of pictures that learns your taste</summary>
-  <developer id="io.gitlab.re_v0">
+  <developer id="io.github.re_v0">
     <name>re-v0</name>
   </developer>
   <metadata_license>CC0-1.0</metadata_license>
@@ -24,9 +24,9 @@
       pictures by how they look and finds them by a description.
     </p>
   </description>
-  <launchable type="desktop-id">io.gitlab.re_v0.Hoard.desktop</launchable>
-  <url type="homepage">https://gitlab.com/re-v0/hoard</url>
-  <url type="vcs-browser">https://gitlab.com/re-v0/hoard</url>
+  <launchable type="desktop-id">io.github.re_v0.Hoard.desktop</launchable>
+  <url type="homepage">https://github.com/Re-V0/hoard</url>
+  <url type="vcs-browser">https://github.com/Re-V0/hoard</url>
   <url type="donation">https://buymeacoffee.com/re_v0</url>
   <content_rating type="oars-1.1"/>
   <supports>

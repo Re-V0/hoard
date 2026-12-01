@@ -3,14 +3,14 @@
 # By hand, from the top of the repository:
 #
 #   flatpak-builder --user --install --force-clean --install-deps-from=flathub \
-#     flatpak_app packaging/flatpak/io.gitlab.re_v0.Hoard.yml
+#     flatpak_app packaging/flatpak/io.github.re_v0.Hoard.yml
 #
 # The KDE runtime brings Qt 6 and Python 3.13. The Python half's packages
 # come as pinned wheels: PyTorch's CPU build (no CUDA), NumPy, Pillow, regex
 # and what PyTorch imports. CLIP's weights are not part of the bundle; HOARD
 # downloads them on first use, after asking, as everywhere else.
 
-id: io.gitlab.re_v0.Hoard
+id: io.github.re_v0.Hoard
 runtime: org.kde.Platform
 runtime-version: '6.10'
 sdk: org.kde.Sdk
