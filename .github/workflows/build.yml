@@ -80,21 +80,26 @@ jobs:
           - label: Debian 13
             image: debian:13
             suffix: debian13
+            svg: qt6-svg-plugins
           - label: Ubuntu 24.04
             image: ubuntu:24.04
             suffix: ubuntu24.04
+            svg: libqt6svg6
           - label: Ubuntu 26.04
             image: ubuntu:26.04
             suffix: ubuntu26.04
+            svg: qt6-svg-plugins
     container: ${{ matrix.image }}
     steps:
       - name: Install build tools
         run: |
+          # The archive is out of reach now and then.
+          echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates git cmake ninja-build g++ dpkg-dev file \
             python3 python3-numpy python3-pil \
-            qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools libqt6sql6-sqlite libgl-dev
+            qt6-base-dev qt6-tools-dev qt6-tools-dev-tools qt6-l10n-tools libqt6sql6-sqlite ${{ matrix.svg }} libgl-dev
 
       - uses: actions/checkout@v6
         with:

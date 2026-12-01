@@ -103,9 +103,14 @@ set(CPACK_STRIP_FILES ON)
 set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
 set(CPACK_DEBIAN_PACKAGE_SECTION "graphics")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
-set(CPACK_DEBIAN_PACKAGE_DEPENDS "libqt6sql6-sqlite, python3 (>= 3.10), python3-numpy, python3-pil")
-# The icons are SVG; newer releases keep the plugin in a package of its own.
-set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-svg-plugins | libqt6svg6")
+# The icons are SVG; since Qt 6.8 its plugin is in a package of its own.
+if(Qt6_VERSION VERSION_LESS 6.8)
+    set(HOARD_DEB_SVG libqt6svg6)
+else()
+    set(HOARD_DEB_SVG qt6-svg-plugins)
+endif()
+set(CPACK_DEBIAN_PACKAGE_DEPENDS
+    "libqt6sql6-sqlite, ${HOARD_DEB_SVG}, python3 (>= 3.10), python3-numpy, python3-pil")
 # The CLIP add-on.
 set(CPACK_DEBIAN_PACKAGE_SUGGESTS "python3-torch, python3-regex, blairqt")
 
