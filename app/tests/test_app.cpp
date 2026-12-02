@@ -1496,7 +1496,7 @@ void testSupport()
 {
     begin("Asking for support: after 50 starts, then 40 or 100 later, never after Never, not twice a month");
     QFile::remove(Library::settingsPath());
-    const QDateTime day = QDateTime(QDate(2027, 1, 1), QTime(12, 0), QTimeZone::UTC);
+    const QDateTime day = QDateTime(QDate(2027, 1, 1), QTime(12, 0), QTimeZone::utc());
     auto startsUntilAsked = [](const QDateTime &now, int most) {
         for (int start = 1; start <= most; ++start) {
             if (Library::countStartAndAskForSupport(now))
