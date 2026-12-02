@@ -12,6 +12,7 @@
 #include <QApplication>
 #include <QLibraryInfo>
 #include <QLocale>
+#include <QTimer>
 #include <QTranslator>
 
 namespace {
@@ -80,6 +81,10 @@ int main(int argc, char **argv)
     installTranslations(app, Library::effectiveLanguage());
     Library::applyTheme();
 
-    openWindow(app, {});
+    MainWindow *window = openWindow(app, {});
+    // Once the window is up and has had a moment: only at a start of the
+    // program, not at a new window for another language.
+    if (Library::countStartAndAskForSupport())
+        QTimer::singleShot(4000, window, &MainWindow::offerSupport);
     return app.exec();
 }

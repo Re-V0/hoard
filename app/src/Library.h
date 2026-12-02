@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <QDateTime>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -118,6 +119,15 @@ ClipState clipState();
 void setClipStateForTests(const ClipState *state);
 bool clipEnabled();
 void setClipEnabled(bool on);
+
+// Asking for support (Buy Me a Coffee). HOARD counts its starts: the
+// first time after 50, then 40 starts after "Later" and 100 after "Sure";
+// after "Never", never. And never twice within 30 days.
+inline constexpr char kSupportUrl[] = "https://buymeacoffee.com/re_v0";
+enum class SupportAnswer { Sure, Later, Never };
+// Counts this start of the program; true when it is time to ask.
+bool countStartAndAskForSupport(const QDateTime &now = QDateTime::currentDateTimeUtc());
+void answerSupport(SupportAnswer answer, const QDateTime &now = QDateTime::currentDateTimeUtc());
 
 // The board as one long list that grows while scrolling, instead of pages.
 bool endlessBoard();

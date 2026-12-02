@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "Library.h"
 #include "MasonryView.h"
 #include "PinStore.h"
 #include "Ranker.h"
@@ -67,6 +68,10 @@ public:
     std::function<QString()> askForFolder;
     std::function<bool()> askToDownloadModel;
     std::function<bool()> askToDownloadVocabulary;
+    // Asks for support; the tests answer instead.
+    std::function<Library::SupportAnswer()> askForSupport;
+    // At a start: asks for support when it is time (Library::countStartAndAskForSupport).
+    void offerSupport();
     // Commands are handed here instead of to Python when set; for the tests.
     std::function<void(const QList<QStringList> &)> pythonHook;
 

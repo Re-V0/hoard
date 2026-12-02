@@ -38,6 +38,14 @@ const QString kLanguageKey = QStringLiteral("language");
 const QString kBlacklistKey = QStringLiteral("blacklist/tags");
 const QString kClipKey = QStringLiteral("clip/enabled");
 const QString kEndlessKey = QStringLiteral("board/endless");
+const QString kStartsKey = QStringLiteral("support/starts");
+const QString kAskAtKey = QStringLiteral("support/askAt");
+const QString kAskedAtKey = QStringLiteral("support/askedAt");
+const QString kNeverKey = QStringLiteral("support/never");
+constexpr int kFirstAsk = 50;
+constexpr int kAfterLater = 40;
+constexpr int kAfterSure = 100;
+constexpr int kDaysBetween = 30;
 const ClipState *testClipState = nullptr;
 
 QSettings settings()
@@ -543,6 +551,34 @@ bool clipEnabled()
 void setClipEnabled(bool on)
 {
     store(kClipKey, on);
+}
+
+bool countStartAndAskForSupport(const QDateTime &now)
+{
+    const QSettings s = settings();
+    const int starts = s.value(kStartsKey, 0).toInt() + 1;
+    store(kStartsKey, starts);
+    if (s.value(kNeverKey, false).toBool() || starts < s.value(kAskAtKey, kFirstAsk).toInt())
+        return false;
+    const QDateTime asked = s.value(kAskedAtKey).toDateTime();
+    return !asked.isValid() || asked.addDays(kDaysBetween) <= now;
+}
+
+void answerSupport(SupportAnswer answer, const QDateTime &now)
+{
+    const int starts = settings().value(kStartsKey, 0).toInt();
+    store(kAskedAtKey, now);
+    switch (answer) {
+    case SupportAnswer::Sure:
+        store(kAskAtKey, starts + kAfterSure);
+        break;
+    case SupportAnswer::Later:
+        store(kAskAtKey, starts + kAfterLater);
+        break;
+    case SupportAnswer::Never:
+        store(kNeverKey, true);
+        break;
+    }
 }
 
 bool endlessBoard()
