@@ -57,6 +57,16 @@ Requires PyTorch and a one-time 338 MB model download. CPU inference is supporte
 
 Arch, Debian 13, Ubuntu 24.04 and 26.04, Fedora 43 and 44: [Releases](https://github.com/Re-V0/hoard/releases).
 
+Arch: the packages are signed, so `pacman -U` can also take a release's
+address. Once per computer, trust the key they are signed with
+(fingerprint `8E5BE1576DAA07CFFBE4FE66BCFC9EF7CA9E68B7`):
+
+```bash
+curl -LO https://raw.githubusercontent.com/Re-V0/hoard/main/packaging/re-v0-packages.asc
+sudo pacman-key --add re-v0-packages.asc
+sudo pacman-key --lsign-key 8E5BE1576DAA07CFFBE4FE66BCFC9EF7CA9E68B7
+```
+
 ## Build
 
 Dependencies:
