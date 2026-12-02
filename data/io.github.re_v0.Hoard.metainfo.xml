@@ -34,6 +34,13 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.7.6" date="2026-12-02">
+      <description>
+        <p>Now and then HOARD asks whether you would buy its author a coffee:
+        after 50 starts, then after 40 more ("Later") or 100 ("Sure"), at
+        most once a month, and never after "Never".</p>
+      </description>
+    </release>
     <release version="0.7.5" date="2026-12-01">
       <description>
         <p>Packages for Arch, Debian, Ubuntu and Fedora.</p>

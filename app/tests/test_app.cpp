@@ -19,6 +19,8 @@
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QDateTime>
+#include <QTimeZone>
 #include <QTimer>
 #include <QScrollBar>
 #include <QTranslator>
@@ -1490,6 +1492,40 @@ void testStaleViews()
     QFile::remove(Library::settingsPath());
 }
 
+void testSupport()
+{
+    begin("Asking for support: after 50 starts, then 40 or 100 later, never after Never, not twice a month");
+    QFile::remove(Library::settingsPath());
+    const QDateTime day = QDateTime(QDate(2027, 1, 1), QTime(12, 0), QTimeZone::UTC);
+    auto startsUntilAsked = [](const QDateTime &now, int most) {
+        for (int start = 1; start <= most; ++start) {
+            if (Library::countStartAndAskForSupport(now))
+                return start;
+        }
+        return 0;
+    };
+    check("the first time at the 50th start", startsUntilAsked(day, 200) == 50);
+    Library::answerSupport(Library::SupportAnswer::Later, day);
+    check("\"Later\": 40 starts after, but not within a month",
+          startsUntilAsked(day.addDays(10), 60) == 0);
+    check("and then at the next start", startsUntilAsked(day.addDays(31), 5) == 1);
+    Library::answerSupport(Library::SupportAnswer::Sure, day.addDays(31));
+    check("\"Sure\": 100 starts after", startsUntilAsked(day.addDays(90), 200) == 100);
+    Library::answerSupport(Library::SupportAnswer::Never, day.addDays(90));
+    check("\"Never\": never", startsUntilAsked(day.addYears(5), 500) == 0);
+
+    QFile::remove(Library::settingsPath());
+    QTemporaryDir dir;
+    MainWindow window(dir.filePath(QStringLiteral("hoard.sqlite3")));
+    window.pythonHook = [](const QList<QStringList> &) {};
+    int asked = 0;
+    window.askForSupport = [&asked]() { ++asked; return Library::SupportAnswer::Later; };
+    window.offerSupport();
+    check("the window asks, and the answer is kept", asked == 1 && startsUntilAsked(day.addYears(1), 39) == 0
+              && startsUntilAsked(day.addYears(1), 1) == 1);
+    QFile::remove(Library::settingsPath());
+}
+
 void testTranslations()
 {
     begin("Languages");
@@ -1586,6 +1622,7 @@ int main(int argc, char **argv)
     testPagesAndEndless();
     testQueue();
     testStaleViews();
+    testSupport();
     testTranslations();
     std::cout << (failures ? "\nFAILED checks: " : "\nall checks passed: ") << failures << "\n";
     return failures == 0 ? 0 : 1;

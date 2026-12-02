@@ -681,6 +681,26 @@ HOARD берёт изображения из библиотеки B.LAIR_QT и �
             <source>Python: %1…</source>
             <translation>Python: %1…</translation>
         </message>
+        <message>
+            <source>Support HOARD</source>
+            <translation>Поддержать HOARD</translation>
+        </message>
+        <message>
+            <source>HOARD is free and made after hours. If you like it, you can buy its author a coffee.</source>
+            <translation>HOARD бесплатен и делается в свободное время. Если он вам нравится, можете угостить его автора кофе.</translation>
+        </message>
+        <message>
+            <source>Sure</source>
+            <translation>Конечно</translation>
+        </message>
+        <message>
+            <source>Later</source>
+            <translation>Позже</translation>
+        </message>
+        <message>
+            <source>Never</source>
+            <translation>Никогда</translation>
+        </message>
     </context>
     <context>
         <name>MasonryView</name>

@@ -673,6 +673,26 @@ HOARD tager billeder fra B.LAIR_QTs bibliotek og de mapper, du vælger under ☰
             <source>Python: %1…</source>
             <translation>Python: %1…</translation>
         </message>
+        <message>
+            <source>Support HOARD</source>
+            <translation>Støt HOARD</translation>
+        </message>
+        <message>
+            <source>HOARD is free and made after hours. If you like it, you can buy its author a coffee.</source>
+            <translation>HOARD er gratis og laves i fritiden. Hvis du kan lide det, kan du give dets forfatter en kop kaffe.</translation>
+        </message>
+        <message>
+            <source>Sure</source>
+            <translation>Gerne</translation>
+        </message>
+        <message>
+            <source>Later</source>
+            <translation>Senere</translation>
+        </message>
+        <message>
+            <source>Never</source>
+            <translation>Aldrig</translation>
+        </message>
     </context>
     <context>
         <name>MasonryView</name>

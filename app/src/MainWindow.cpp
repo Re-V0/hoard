@@ -315,6 +315,22 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
             == QMessageBox::Yes;
     };
 
+    askForSupport = [this]() {
+        QMessageBox box(QMessageBox::NoIcon, tr("Support HOARD"),
+                        tr("HOARD is free and made after hours. If you like it, you can buy its author a coffee."),
+                        QMessageBox::NoButton, this);
+        box.setIconPixmap(windowIcon().pixmap(64, 64));
+        QPushButton *sure = box.addButton(tr("Sure"), QMessageBox::AcceptRole);
+        QPushButton *later = box.addButton(tr("Later"), QMessageBox::RejectRole);
+        QPushButton *never = box.addButton(tr("Never"), QMessageBox::DestructiveRole);
+        box.setDefaultButton(sure);
+        box.setEscapeButton(later);
+        box.exec();
+        if (box.clickedButton() == sure)
+            return Library::SupportAnswer::Sure;
+        return box.clickedButton() == never ? Library::SupportAnswer::Never : Library::SupportAnswer::Later;
+    };
+
     // Queued: loading more makes the board longer, which checks again.
     connect(m_board, &MasonryView::nearEnd, this, [this]() {
         if (Library::endlessBoard())
@@ -399,6 +415,16 @@ void MainWindow::buildMenu(QToolButton *button)
             choice->setChecked(choice->data().toString() == Library::language());
     });
     button->setMenu(menu);
+}
+
+void MainWindow::offerSupport()
+{
+    if (!askForSupport)
+        return;
+    const Library::SupportAnswer answer = askForSupport();
+    Library::answerSupport(answer);
+    if (answer == Library::SupportAnswer::Sure)
+        QDesktopServices::openUrl(QUrl(QString::fromLatin1(Library::kSupportUrl)));
 }
 
 void MainWindow::firstStart()
