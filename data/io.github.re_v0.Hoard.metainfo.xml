@@ -34,6 +34,18 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.8.0" date="2026-12-03">
+      <description>
+        <p>HOARD runs on Windows: a portable zip, with Python 3 from
+        python.org installed beside it (README.txt inside says how).</p>
+        <ul>
+          <li>On Windows B.LAIR_QT's settings are read from the registry
+          and its library from AppData, where it keeps them.</li>
+          <li>A picture whose path is written two ways - through a link,
+          or by a short Windows name - is one picture, not two.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.7.8" date="2026-12-03">
       <description>
         <p>Fixes from a review of the whole code:</p>
