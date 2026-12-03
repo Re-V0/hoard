@@ -236,11 +236,8 @@ QVector<FeedItem> feed(const FeedInput &input)
 
 QSet<QString> blairqtBlacklist(const QString &source, const QString &settingsPath)
 {
-    const QString path = settingsPath.isEmpty()
-        ? Library::blairqtSettings()
-        : settingsPath;
     // Read only: QSettings writes a file back only after setValue().
-    const QSettings settings(path, QSettings::IniFormat);
+    const auto settings = Library::openBlairqtSettings(settingsPath);
     QSet<QString> tags;
     const auto add = [&tags](const QStringList &list) {
         for (const QString &tag : list) {
@@ -248,11 +245,11 @@ QSet<QString> blairqtBlacklist(const QString &source, const QString &settingsPat
                 tags.insert(tag.trimmed().toLower());
         }
     };
-    add(settings.value(QStringLiteral("blacklist/global")).toStringList());
+    add(settings->value(QStringLiteral("blacklist/global")).toStringList());
     const QString encoded = QString::fromLatin1(QUrl::toPercentEncoding(source));
-    add(settings.value(QStringLiteral("blacklistPerSource/") + encoded).toStringList());
+    add(settings->value(QStringLiteral("blacklistPerSource/") + encoded).toStringList());
     if (encoded != source)
-        add(settings.value(QStringLiteral("blacklistPerSource/") + source).toStringList());
+        add(settings->value(QStringLiteral("blacklistPerSource/") + source).toStringList());
     return tags;
 }
 
@@ -381,10 +378,8 @@ QStringList relatedTags(const TagNet &net, const QStringList &tags, int count)
 
 Blacklist loadBlacklist(const QStringList &extra, const QString &settingsPath)
 {
-    const QString path = settingsPath.isEmpty()
-        ? Library::blairqtSettings()
-        : settingsPath;
-    QSettings settings(path, QSettings::IniFormat);
+    const auto opened = Library::openBlairqtSettings(settingsPath);
+    QSettings &settings = *opened;
     Blacklist blacklist;
     const auto add = [](QSet<QString> &tags, const QStringList &list) {
         for (const QString &tag : list) {

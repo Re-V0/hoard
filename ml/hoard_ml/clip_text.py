@@ -63,7 +63,7 @@ def fetch_vocab(progress=print) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     partial = target.with_suffix(".part")
     partial.write_bytes(data)
-    partial.rename(target)
+    partial.replace(target)  # rename() fails on Windows when target exists
     return target
 
 

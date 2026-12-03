@@ -12,6 +12,10 @@
 #include <QStringList>
 #include <QVector>
 
+#include <memory>
+
+class QSettings;
+
 // Where HOARD's pictures come from, where saved ones go, which sites it
 // suggests from, its theme and its language - and where its files live.
 // Everything the user chooses is kept in ~/.config/hoard/hoard.conf.
@@ -21,7 +25,15 @@ inline constexpr char kAppId[] = "io.github.re_v0.Hoard";
 
 // B.LAIR_QT's files. Its settings, theme and sites are only read.
 QString blairqtDatabase();
+// Its data folder (the database, theme and sites are in it).
+QString blairqtDataFolder();
+// Its settings file. On Windows B.LAIR_QT keeps its settings in the
+// registry instead: read them through openBlairqtSettings().
 QString blairqtSettings();
+// B.LAIR_QT's settings, read only: the file at `path` when one is given;
+// else where B.LAIR_QT keeps them - the registry on Windows, its .conf
+// file elsewhere (and in the tests).
+std::unique_ptr<QSettings> openBlairqtSettings(const QString &path = {});
 QString blairqtTheme();
 QString blairqtCustomSites();
 // HOARD's own settings and sites.
@@ -32,6 +44,11 @@ QString cacheDirectory();
 QString modelFile();
 // The Python package: next to an installed binary, else the source tree.
 QString mlDirectory();
+// The program that runs the Python half and the arguments before the
+// script's: HOARD_PYTHON if set; else "py -3" on Windows (python.org's
+// launcher - "python3" there is often the Microsoft Store's stub), then
+// python3 and python.
+QStringList pythonCommand();
 
 // The library: B.LAIR_QT's (when it is there and not turned off), any
 // folders, minus folders left out. Pictures that leave the library are only

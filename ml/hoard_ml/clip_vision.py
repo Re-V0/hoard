@@ -161,7 +161,7 @@ def fetch_model(progress=print) -> Path:
     if sha256_of(partial) != MODEL_SHA256:
         partial.unlink()
         raise RuntimeError("the downloaded model does not match its checksum; deleted")
-    partial.rename(target)
+    partial.replace(target)  # rename() fails on Windows when target exists
     return target
 
 

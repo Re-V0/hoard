@@ -55,7 +55,10 @@ Requires PyTorch and a one-time 338 MB model download. CPU inference is supporte
 
 ## Packages
 
-Arch, Debian 13, Ubuntu 24.04 and 26.04, Fedora 43 and 44: [Releases](https://github.com/Re-V0/hoard/releases).
+Arch, Debian 13, Ubuntu 24.04 and 26.04, Fedora 43 and 44, Windows: [Releases](https://github.com/Re-V0/hoard/releases).
+
+Windows: a portable zip. It needs Python 3 from python.org with
+`py -3 -m pip install numpy pillow`; README.txt inside says the rest.
 
 Arch: the packages are signed, so `pacman -U` can also take a release's
 address. Once per computer, trust the key they are signed with

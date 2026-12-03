@@ -61,6 +61,8 @@ class TempEnv(unittest.TestCase):
                                                 "HOME": str(self.dir / "home"),
                                                 "XDG_DATA_HOME": str(self.dir / "data"),
                                                 "XDG_CONFIG_HOME": str(self.dir / "config"),
+                                                "APPDATA": str(self.dir / "roaming"),
+                                                "LOCALAPPDATA": str(self.dir / "local"),
                                                 "HOST_XDG_DATA_HOME": "", "HOST_XDG_CONFIG_HOME": ""})
         self.env.start()
         self.db = pindb.connect()
@@ -605,6 +607,7 @@ class Library(TempEnv):
             self.run_import(folder=str(self.dir / "missing"))
         self.assertNotEqual(stop.exception.code, 0)
 
+    @unittest.skipIf(os.name == "nt", "Linux's folders; Windows' are tried in WindowsPort")
     def test_blairqts_files_are_found_wherever_it_keeps_them(self):
         home = self.dir / "home"
         flatpak = home / ".var/app/io.gitlab.re_v0.blairqt/data/blairqt"
@@ -1383,6 +1386,7 @@ class LibraryCorners(TempEnv):
         con.close()
         return path
 
+    @unittest.skipIf(os.name == "nt", "a symbolic link needs an administrator on Windows")
     def test_a_folder_reached_by_a_link_stays(self):
         real = self.dir / "real"
         real.mkdir()
@@ -1581,6 +1585,88 @@ class ReviewFixes(TempEnv):
             cli.chosen_sites(["No such site"])
         self.assertIn("No such site", str(said.call_args))
         self.assertEqual(cli.ratings_of("g, s,"), {"g", "s"})
+
+
+class WindowsPort(TempEnv):
+    """What differs on Windows, tried here by pretending to be there."""
+
+    def test_the_folders_are_where_qt_puts_them_on_windows(self):
+        env = {"APPDATA": "/roaming", "LOCALAPPDATA": "/local"}
+        with mock.patch.object(paths, "windows", return_value=True), mock.patch.dict(os.environ, env):
+            for name in ("HOARD_DB", "HOARD_CACHE", "HOARD_CONFIG", "HOARD_BLAIRQT"):
+                os.environ.pop(name, None)
+            self.assertEqual(paths.database_path(), Path("/roaming/hoard/hoard.sqlite3"))
+            self.assertEqual(paths.cache_dir(), Path("/local/cache/hoard"))
+            self.assertEqual(paths.custom_sources(), Path("/local/hoard/custom_sources.json"))
+            self.assertEqual(paths.blairqt_library(), Path("/roaming/blairqt/blairqt/library.sqlite3"))
+            self.assertIsNone(paths.blairqt_settings(), "B.LAIR_QT keeps its settings in the registry there")
+            os.environ["HOARD_BLAIRQT"] = "/from/the/window"
+            os.environ["HOARD_CONFIG"] = "/config/from/the/window"
+            self.assertEqual(paths.blairqt_custom_sources(), Path("/from/the/window/custom_sources.json"))
+            self.assertEqual(paths.custom_sources(), Path("/config/from/the/window/custom_sources.json"))
+
+    def test_a_file_is_written_one_way(self):
+        with mock.patch.object(paths, "windows", return_value=True):
+            self.assertEqual(paths.file_text("C:/Users/me/Pictures//a.png"), "C:\\Users\\me\\Pictures\\a.png",
+                             "B.LAIR_QT's form and Python's are one")
+            self.assertEqual(paths.qt_text("C:\\Users\\me\\Pictures\\a.png"), "C:/Users/me/Pictures/a.png",
+                             "and into B.LAIR_QT's library it goes as Qt writes it")
+        with mock.patch.object(paths, "windows", return_value=False):
+            self.assertEqual(paths.file_text("/home/me/Boorus//a.png"), "/home/me/Boorus//a.png",
+                             "elsewhere as it is: stored paths stay as they were")
+
+    def test_blairqts_blacklist_comes_from_the_registry(self):
+        class Key:
+            def __init__(self, values):
+                self.values = values
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+        registry = {
+            "Software\\blairqt\\blairqt\\blacklist": {"global": ["Spoiler", "gore"]},
+            "Software\\blairqt\\blairqt\\blacklistPerSource": {"Konachan.net%20%28safe%29": "@Invalid()",
+                                                                   "Danbooru": ["wip"]},
+        }
+
+        class FakeWinreg:
+            HKEY_CURRENT_USER = "HKCU"
+
+            @staticmethod
+            def OpenKey(root, path):
+                if path not in registry:
+                    raise OSError(path)
+                return Key(registry[path])
+
+            @staticmethod
+            def QueryValueEx(key, name):
+                if name not in key.values:
+                    raise OSError(name)
+                return key.values[name], 7
+
+            @staticmethod
+            def EnumValue(key, index):
+                items = list(key.values.items())
+                if index >= len(items):
+                    raise OSError("no more")
+                return items[index][0], items[index][1], 7
+
+        with mock.patch.object(paths, "windows", return_value=True):
+            self.assertEqual(library.blairqt_blacklist("Danbooru", winreg=FakeWinreg), {"spoiler", "gore", "wip"})
+            self.assertEqual(library.blairqt_blacklist("Konachan.net (safe)", winreg=FakeWinreg), {"spoiler", "gore"})
+            registry.clear()
+            self.assertEqual(library.blairqt_blacklist("Danbooru", winreg=FakeWinreg), set(), "no B.LAIR_QT there")
+
+    def test_the_same_file_written_another_way_is_one_picture(self):
+        picture = self.image_file("Danbooru_7.png")
+        twice = str(picture.parent) + "//" + picture.name
+        image = pindb.add_image(self.db, kind="library", source="Danbooru", post_id="7", local_path=twice)
+        library.adopt(self.db, "Danbooru", "7", str(picture), "", "a", "g")
+        self.assertEqual(self.db.execute("SELECT local_path FROM images WHERE id = ?", (image,)).fetchone()[0],
+                         str(picture), "kept as B.LAIR_QT writes it now")
 
 
 if __name__ == "__main__":

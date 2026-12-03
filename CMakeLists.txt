@@ -56,11 +56,39 @@ target_compile_definitions(hoard_core PUBLIC
 
 add_executable(hoard app/src/main.cpp)
 target_link_libraries(hoard PRIVATE hoard_core)
+if(MSVC)
+    # The sources are UTF-8 (tr() strings, "…"); without /utf-8 MSVC reads
+    # them in the local code page.
+    target_compile_options(hoard_core PUBLIC /utf-8)
+endif()
 
-# Installed as GNOME expects it, under the app ID. The Python half goes to
-# <prefix>/share/hoard, where the binary looks for it before the source tree.
 include(GNUInstallDirs)
 set(HOARD_APP_ID io.github.re_v0.Hoard)
+if(WIN32)
+    # Portable: hoard.exe with ml\, schema.sql and sources.json beside it
+    # (paths.py finds the last two two folders above ml\hoard_ml), and no
+    # console window next to it.
+    set_target_properties(hoard PROPERTIES WIN32_EXECUTABLE ON)
+    set(HOARD_ICON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/data/${HOARD_APP_ID}.ico")
+    set(HOARD_VERSION_COMMAS "${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSION_PATCH},0")
+    configure_file(packaging/windows/hoard.rc.in "${CMAKE_CURRENT_BINARY_DIR}/hoard.rc" @ONLY)
+    target_sources(hoard PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/hoard.rc")
+    install(TARGETS hoard RUNTIME DESTINATION .)
+    install(DIRECTORY ml/hoard_ml DESTINATION ml PATTERN "__pycache__" EXCLUDE)
+    install(FILES schema.sql sources.json DESTINATION .)
+    # The zip carries its own Qt, so it carries the license texts too.
+    set(HOARD_QT_VERSION "${Qt6_VERSION}")
+    set(HOARD_QT_MAJOR "${Qt6_VERSION_MAJOR}")
+    set(HOARD_QT_MINOR "${Qt6_VERSION_MINOR}")
+    configure_file(packaging/windows/NOTICE.txt.in "${CMAKE_CURRENT_BINARY_DIR}/licenses/NOTICE.txt" @ONLY)
+    install(FILES LICENSE DESTINATION licenses RENAME MPL-2.0.txt)
+    install(FILES packaging/licenses/LGPL-3.0.txt packaging/licenses/GPL-3.0.txt
+                  "${CMAKE_CURRENT_BINARY_DIR}/licenses/NOTICE.txt" NOTICE.md
+            DESTINATION licenses)
+    install(DIRECTORY LICENSES/ DESTINATION licenses)
+else()
+# Installed as GNOME expects it, under the app ID. The Python half goes to
+# <prefix>/share/hoard, where the binary looks for it before the source tree.
 install(TARGETS hoard RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/${HOARD_APP_ID}.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES data/${HOARD_APP_ID}.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
@@ -73,6 +101,7 @@ install(DIRECTORY ml/hoard_ml DESTINATION ${CMAKE_INSTALL_DATADIR}/hoard/ml
 install(FILES schema.sql sources.json DESTINATION ${CMAKE_INSTALL_DATADIR}/hoard)
 install(FILES LICENSE NOTICE.md DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/hoard)
 install(DIRECTORY LICENSES DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/hoard)
+endif()
 
 include(CTest)
 if(BUILD_TESTING)
@@ -89,6 +118,8 @@ if(BUILD_TESTING)
     endif()
 endif()
 
+# The Linux packages; the Windows zip is made by the workflow (windeployqt).
+if(NOT WIN32)
 # Debian and Ubuntu: `cpack -G DEB` in the build folder, after building with
 # -DCMAKE_INSTALL_PREFIX=/usr. Library dependencies come from dpkg-shlibdeps;
 # the Python half and Qt's plugins (SQLite) it cannot see.
@@ -135,3 +166,4 @@ set(CPACK_RPM_EXCLUDE_FROM_AUTO_FILELIST_ADDITION
     /usr/share/icons/hicolor/symbolic
     /usr/share/icons/hicolor/symbolic/apps)
 include(CPack)
+endif()

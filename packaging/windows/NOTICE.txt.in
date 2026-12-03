@@ -1,0 +1,49 @@
+Licenses in this package
+========================
+
+This file and the other texts in this folder come with the Windows zip,
+which carries its own copy of Qt. The Linux packages use the Qt of the
+system instead.
+
+
+HOARD
+-----
+
+HOARD @PROJECT_VERSION@. Copyright (c) 2026 re-v0.
+Licensed under the Mozilla Public License 2.0: MPL-2.0.txt.
+Source code: https://github.com/Re-V0/hoard
+What else it uses, and under which terms, is in NOTICE.md.
+
+
+Qt
+--
+
+The Qt libraries and plugins in this package are unmodified builds of
+Qt @HOARD_QT_VERSION@ by The Qt Company, used under the GNU Lesser General Public
+License version 3: LGPL-3.0.txt, which builds on the GNU General Public
+License version 3: GPL-3.0.txt.
+
+HOARD links Qt dynamically. You may replace the Qt libraries in this
+package with your own build of Qt @HOARD_QT_VERSION@, modified or not: put your
+libraries in place of these (the Qt6*.dll files and the plugin folders
+next to hoard.exe).
+
+The complete source code of Qt @HOARD_QT_VERSION@:
+https://download.qt.io/archive/qt/@HOARD_QT_MAJOR@.@HOARD_QT_MINOR@/@HOARD_QT_VERSION@/single/
+
+Qt contains third-party components under their own licenses, listed in
+"Third-Party Code Used in Qt" in the Qt documentation:
+https://doc.qt.io/qt-@HOARD_QT_MAJOR@.@HOARD_QT_MINOR@/licenses-used-in-qt.html
+
+Qt is a registered trademark of The Qt Company Ltd. HOARD is an
+independent project, neither affiliated with nor endorsed by The Qt
+Company.
+
+
+Microsoft Visual C++ runtime
+----------------------------
+
+vc_redist.x64.exe is Microsoft's installer for the Visual C++ runtime,
+included unmodified as Microsoft permits for programs built with
+Visual Studio. It is covered by Microsoft's own license terms, which
+the installer shows before it installs anything.
