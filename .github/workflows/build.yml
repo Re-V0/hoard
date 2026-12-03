@@ -261,11 +261,12 @@ jobs:
           $app = (Get-ChildItem $unpacked -Directory | Select-Object -First 1).FullName
           Write-Output "Checking $zip, unpacked in $app"
 
-          # 1. The files the program needs at run time.
+          # 1. The files the program needs at run time. Not Qt6Concurrent.dll:
+          #    what HOARD uses of it is templates, so hoard.exe does not load it.
           $required = @(
             'hoard.exe', 'README.txt', 'vc_redist.x64.exe', 'schema.sql', 'sources.json',
             'ml\hoard_ml\__main__.py', 'ml\hoard_ml\paths.py',
-            'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Sql.dll', 'Qt6Concurrent.dll', 'Qt6Svg.dll',
+            'Qt6Core.dll', 'Qt6Gui.dll', 'Qt6Widgets.dll', 'Qt6Sql.dll', 'Qt6Svg.dll',
             'platforms\qwindows.dll', 'sqldrivers\qsqlite.dll', 'imageformats\qjpeg.dll', 'imageformats\qsvg.dll',
             'iconengines\qsvgicon.dll',
             'licenses\MPL-2.0.txt', 'licenses\LGPL-3.0.txt', 'licenses\GPL-3.0.txt', 'licenses\NOTICE.txt',
