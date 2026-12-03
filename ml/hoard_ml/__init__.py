@@ -9,6 +9,6 @@
 from a booru and trains the taste model. Everything it knows goes into the
 SQLite database described by ../schema.sql, which the C++ app reads."""
 
-__version__ = "0.7.7"
+__version__ = "0.7.8"
 # What every request says it is.
 USER_AGENT = f"hoard/{__version__}"

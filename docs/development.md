@@ -16,6 +16,7 @@ runs import, learn-tags, fetch (embed, with the add-on) and train in a row;
 python3 -m hoard_ml import-library     # B.LAIR_QT's library, read only
 python3 -m hoard_ml fetch --source Danbooru --source Safebooru
 python3 -m hoard_ml train              # tag network, tag space, taste
+python3 -m hoard_ml mark-copies        # copies among the suggestions, without training
 python3 -m hoard_ml capabilities       # can the CLIP add-on run here?
 python3 -m hoard_ml fetch-model        # the add-on: CLIP ViT-B/32, 338 MB, once
 python3 -m hoard_ml sources            # the sites it knows

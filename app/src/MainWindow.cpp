@@ -248,11 +248,13 @@ MainWindow::MainWindow(const QString &databasePath, QWidget *parent)
             // The tags closest to the description, searched on the sites.
             if (!QFileInfo(Library::vocabFile()).isFile())
                 return;
-            runPython({Library::describedFetchCommand(m_view.query), {QStringLiteral("embed")}});
+            runPython({Library::describedFetchCommand(m_view.query), {QStringLiteral("embed")},
+                       {QStringLiteral("mark-copies")}});
             return;
         }
         if (m_view.mode == Mode::Tag) {
-            runPython({Library::tagFetchCommand(m_view.query), {QStringLiteral("embed")}});
+            runPython({Library::tagFetchCommand(m_view.query), {QStringLiteral("embed")},
+                       {QStringLiteral("mark-copies")}});
             return;
         }
         const QList<QStringList> commands = plan(true);
@@ -445,6 +447,8 @@ void MainWindow::firstStart()
     QList<QStringList> commands{library.importCommand()};
     if (Library::clipEnabled() && QFileInfo(Library::modelFile()).isFile())
         commands.append({QStringLiteral("embed")});
+    // Suggestions that are copies of what B.LAIR_QT saved since.
+    commands.append({QStringLiteral("mark-copies")});
     runPython(commands, false);
 }
 
@@ -897,7 +901,9 @@ void MainWindow::showSimilar(int pinIndex)
 {
     if (pinIndex < 0 || pinIndex >= m_store.pins().size())
         return;
-    if (m_store.pins().at(pinIndex).vectorRow < 0 && m_store.pins().at(pinIndex).clipRow < 0) {
+    // As display() looks for them: by CLIP's vector only with the add-on on.
+    const Pin &pin = m_store.pins().at(pinIndex);
+    if (pin.vectorRow < 0 && (pin.clipRow < 0 || !Library::clipEnabled())) {
         statusBar()->showMessage(tr("This picture has no vector yet - “Find new” makes it."));
         return;
     }

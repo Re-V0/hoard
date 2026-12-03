@@ -59,7 +59,8 @@ struct FeedInput {
     // A candidate this close to something already kept is the same picture
     // (another site, another size) and is left out - by CLIP's vectors
     // (pins' clipRow), when the add-on made them: two pictures with the same
-    // tags are not the same picture.
+    // tags are not the same picture. Suggestions training has compared
+    // already (Pin::copyChecked) are taken as it marked them.
     const Matrix *duplicates = nullptr;
     float duplicateThreshold = 0.92f;
     // Every n-th place goes to something the model is less sure about, so

@@ -197,9 +197,14 @@ _HASH = re.compile(r"(?<![0-9a-f])([0-9a-f]{40}|[0-9a-f]{32})(?![0-9a-f])")
 
 def file_hash(*addresses) -> str:
     """The MD5 (or SHA-1) most boorus name their files by: the same picture
-    copied from one site to another keeps it."""
+    copied from one site to another keeps it. Moebooru's sites (yande.re,
+    Konachan) put it in a folder of the address instead; a file on this
+    computer is judged by its name alone."""
     for address in addresses:
-        match = _HASH.search(Path(urllib.parse.urlparse(address or "").path).name.lower())
+        parts = urllib.parse.urlparse(address or "")
+        match = _HASH.search(Path(parts.path).name.lower())
+        if not match and parts.netloc:
+            match = _HASH.search(parts.path.lower())
         if match:
             return match.group(1)
     return ""
