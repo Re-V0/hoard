@@ -260,6 +260,15 @@ void testRanking()
             copyOfferedAgain = copyOfferedAgain || item.pin == int(untagged.pins.size() - 1);
         check("a suggestion marked as another's copy is left out", !copyOfferedAgain);
     }
+    {
+        // What training compared already is taken as it marked it.
+        World checked = copies;
+        checked.pins[copy].copyChecked = true;
+        bool checkedOffered = false;
+        for (const auto &item : Ranker::feed(inputFor(checked)))
+            checkedOffered = checkedOffered || item.pin == copy;
+        check("a suggestion training compared is not compared again", checkedOffered);
+    }
     Ranker::FeedInput tagsOnly = inputFor(copies);
     tagsOnly.duplicates = nullptr;
     bool sameTagsOffered = false;
@@ -483,6 +492,30 @@ void testWindow()
     check("the blacklist applies there too", !blockedShown);
     window.goBack();
     check("and back returns to the feed", window.mode() == MainWindow::Mode::Feed);
+    {
+        // By CLIP's vector only with the add-on on: without it, a picture
+        // with no tag vector has nothing to be like, and says so.
+        const qint64 id = window.store().pins().at(first).id;
+        const auto run = [&path](const QString &sql) {
+            FakeMl ml(path);
+            QSqlQuery q(ml.db);
+            if (!q.exec(sql))
+                check("test SQL ran", false, q.lastError().text());
+        };
+        run(QStringLiteral("DELETE FROM embeddings WHERE model = 'tags-v1' AND image_id = %1").arg(id));
+        const bool clipWas = Library::clipEnabled();
+        Library::setClipEnabled(false);
+        window.store().reload();
+        window.showFeed();
+        window.showSimilar(window.store().indexOfId(id));
+        check("without CLIP, a picture with only CLIP's vector opens no board of one",
+              window.mode() == MainWindow::Mode::Feed);
+        Library::setClipEnabled(clipWas);
+        run(QStringLiteral("INSERT INTO embeddings SELECT image_id, 'tags-v1', vector FROM embeddings"
+                           " WHERE model = 'clip-vit-b32' AND image_id = %1").arg(id));
+        window.store().reload();
+        window.showFeed();
+    }
 
     window.showLibrary();
     check("the library shows what is kept", board->items().size() == 6);
@@ -584,7 +617,8 @@ void testLibrarySource()
           window.plan(false).isEmpty() && folderAsked == 1);
     folderAnswer = dir.path();
     const QList<QStringList> fromFolder = window.plan(false);
-    check("the chosen folder is imported", !fromFolder.isEmpty() && fromFolder.first().contains(QStringLiteral("--no-blairqt"))
+    check("the chosen folder is imported, B.LAIR_QT's library still named while wanted",
+          !fromFolder.isEmpty() && fromFolder.first().contains(QStringLiteral("--blairqt"))
               && fromFolder.first().indexOf(dir.path()) == fromFolder.first().indexOf(QStringLiteral("--folder")) + 1,
           fromFolder.value(0).join(QLatin1Char(' ')));
     check("and remembered", Library::setup().folders == QStringList{dir.path()} && window.plan(false).size() == 3

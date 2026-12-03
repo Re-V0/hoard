@@ -248,7 +248,9 @@ QStringList Setup::importCommand() const
     if (isEmpty())
         return {};
     QStringList command{QStringLiteral("import-library")};
-    if (hasBlairqt())
+    // While it is wanted, B.LAIR_QT's library is named even when it is not
+    // there: what came from it is kept until it is back, not forgotten.
+    if (useBlairqt)
         command << QStringLiteral("--blairqt") << blairqtDatabase();
     else
         command << QStringLiteral("--no-blairqt");

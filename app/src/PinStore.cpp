@@ -158,6 +158,7 @@ bool PinStore::reload()
         pin.verdict = q.value(11).toInt();
         pin.guessedTags = q.value(13).toString();
         pin.duplicateOf = q.value(15).toLongLong();
+        pin.copyChecked = !q.value(15).isNull();
         const QByteArray blob = q.value(12).toByteArray();
         if (!blob.isEmpty()) {
             const std::vector<float> values = floatsFromBlob(blob);

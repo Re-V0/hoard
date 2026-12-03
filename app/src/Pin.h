@@ -28,6 +28,10 @@ struct Pin {
     // A suggestion that is the same picture as another one (another site's
     // copy): the id of that one, else 0. Left off the board.
     qint64 duplicateOf = 0;
+    // Compared by training with everything there was (duplicate_of is 0 or
+    // an id, not NULL): what it is a copy of is known, so the feed need not
+    // compare it again.
+    bool copyChecked = false;
     QString rating;
     int width = 0;
     int height = 0;

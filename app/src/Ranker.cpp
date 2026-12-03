@@ -130,8 +130,11 @@ QVector<FeedItem> feed(const FeedInput &input)
         // space: it still comes, with a neutral score and no interest.
         const float *x = pin.vectorRow >= 0 ? vectors.row(pin.vectorRow) : nullptr;
 
+        // Only what training has not compared yet (new since): comparing
+        // every suggestion with everything kept grows with both, and would
+        // stall the window on a large library.
         bool duplicate = false;
-        if (same && pin.clipRow >= 0) {
+        if (same && pin.clipRow >= 0 && !pin.copyChecked) {
             const float *seen = same->row(pin.clipRow);
             for (const int kept : std::as_const(keptRows)) {
                 if (dot(seen, same->row(kept), same->dim) >= input.duplicateThreshold) {

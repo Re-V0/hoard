@@ -1030,7 +1030,7 @@ class FetchingFaster(TempEnv):
         self.assertEqual(cli.mark_duplicates(self.db), 1)
         marks = dict(self.db.execute("SELECT id, duplicate_of FROM images"))
         self.assertEqual(marks[copy], first, "the later of two the same is the copy")
-        self.assertIsNone(marks[other])
+        self.assertEqual(marks[other], 0, "compared, and no copy")
         self.db.execute("DELETE FROM embeddings")
         self.db.execute("UPDATE images SET file_url = 'https://x/' || ? || '.png' WHERE id IN (?, ?)",
                         ("c" * 32, first, other))
@@ -1505,7 +1505,7 @@ class TrainingIsWhole(TempEnv):
         self.db.commit()
         self.assertEqual(cli.mark_duplicates(self.db), 2)
         marks = dict(self.db.execute("SELECT id, duplicate_of FROM images"))
-        self.assertEqual((marks[earlier], marks[third], marks[hidden]), (hidden, hidden, None))
+        self.assertEqual((marks[earlier], marks[third], marks[hidden]), (hidden, hidden, 0))
 
     def test_the_network_keeps_to_its_size(self):
         docs = [["a", "b", "c", f"rare{i // 2}"] for i in range(40)]
@@ -1519,6 +1519,68 @@ class TrainingIsWhole(TempEnv):
         self.assertIn(f"project(hoard VERSION {__version__} ", (root / "CMakeLists.txt").read_text())
         self.assertIn(f"pkgver={__version__}\n", (root / "PKGBUILD").read_text())
         self.assertIn(f'<release version="{__version__}"', (root / "data/io.github.re_v0.Hoard.metainfo.xml").read_text())
+
+
+class ReviewFixes(TempEnv):
+    """HOARD 0.7.8: what a review of the whole code found."""
+
+    def blairqt(self, rows):
+        path = self.dir / "library.sqlite3"
+        con = sqlite3.connect(path)
+        con.executescript(BLAIRQT_SCHEMA_SQL)
+        con.executemany("INSERT INTO posts (source, post_id, file_path, file_url, tags, downloaded_at)"
+                        " VALUES (?, ?, ?, ?, 'a', 'x')", rows)
+        con.commit()
+        con.close()
+        return path
+
+    def test_blairqts_pictures_keep_their_files_address_and_hash(self):
+        picture = self.image_file("Danbooru_1.png")
+        url = "https://cdn.donmai.us/original/97/b9/" + "97b9" * 8 + ".jpg"
+        path = self.blairqt([("Danbooru", "1", str(picture), url)])
+        library.import_blairqt(self.db, path)
+        self.assertEqual(self.db.execute("SELECT file_url FROM images").fetchone()[0], url)
+        self.assertIn("97b9" * 8, boorus.known_hashes(self.db), "a copy from another site is known by it")
+        # Imported before HOARD kept addresses: the next import adds it.
+        self.db.execute("UPDATE images SET file_url = NULL")
+        self.db.commit()
+        library.import_blairqt(self.db, path)
+        self.assertEqual(self.db.execute("SELECT file_url FROM images").fetchone()[0], url)
+
+    def test_a_hash_in_a_folder_of_the_address_counts(self):
+        digest = "27eee21906c672e3aa2d366ab558d9e2"
+        self.assertEqual(boorus.file_hash(f"https://files.yande.re/image/{digest}/yande.re%20905511%20a.png"), digest)
+        self.assertEqual(boorus.file_hash(f"https://cdn.donmai.us/original/27/ee/{digest}.jpg"), digest)
+        self.assertEqual(boorus.file_hash(f"/home/me/{digest}/Danbooru_1.png"), "",
+                         "a file here is judged by its name alone")
+
+    def test_blairqts_pictures_stay_while_its_library_is_missing(self):
+        (self.dir / "blairqt").mkdir()
+        picture = self.image_file("blairqt/Danbooru_1.png")
+        folder = self.dir / "mine"
+        folder.mkdir()
+        Image.new("RGB", (8, 8)).save(folder / "a.png")
+        path = self.blairqt([("Danbooru", "1", str(picture), "")])
+        run = lambda **o: cli.cmd_import(argparse.Namespace(**{"blairqt": None, "no_blairqt": False, "folder": None,
+                                                                "exclude": None, "keep": None, **o}), self.db)
+        with mock.patch("builtins.print"):
+            run(blairqt=str(path), folder=[str(folder)])
+            liked = self.db.execute("SELECT id FROM images WHERE source = 'Danbooru'").fetchone()[0]
+            self.db.execute("INSERT INTO feedback VALUES (?, 1, 'now')", (liked,))
+            self.db.commit()
+            path.rename(self.dir / "away.sqlite3")
+            run(blairqt=str(path), folder=[str(folder)])
+            self.assertEqual(self.db.execute("SELECT COUNT(*) FROM feedback").fetchone()[0], 1,
+                             "kept, with its like, while B.LAIR_QT's library is not there")
+            run(no_blairqt=True, folder=[str(folder)])
+            self.assertEqual(self.db.execute("SELECT COUNT(*) FROM images WHERE source = 'Danbooru'").fetchone()[0], 0,
+                             "turned off, it leaves")
+
+    def test_a_site_not_known_is_said_for_a_description_too(self):
+        with mock.patch("builtins.print") as said, self.assertRaises(SystemExit):
+            cli.chosen_sites(["No such site"])
+        self.assertIn("No such site", str(said.call_args))
+        self.assertEqual(cli.ratings_of("g, s,"), {"g", "s"})
 
 
 if __name__ == "__main__":

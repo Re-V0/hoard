@@ -25,10 +25,16 @@ Danbooru's counts, which stand in for every site and are kept for a month
 (Danbooru takes up to half a minute for a hundred tags).
 
 Boorus copy each other's posts. A post whose file HOARD already has - the
-same MD5 or SHA-1 most boorus name files by - is not added, and training
-marks the rest of the copies: by look with the CLIP add-on (cosine ≥ 0.92),
-by that hash without it. What you keep or liked counts as the original,
-then the oldest suggestion. Copies stay off every view.
+same MD5 or SHA-1 most boorus name files by (in the file's name, or a
+folder of its address on yande.re and Konachan) - is not added, and
+training marks the rest of the copies: by look with the CLIP add-on
+(cosine ≥ 0.92), by that hash without it. What you keep or liked counts as
+the original, then the oldest suggestion. Copies stay off every view; an
+import or a search on the sites marks them too, without training.
+
+While B.LAIR_QT's library is wanted but not there (moved, a drive not
+mounted), what came from it stays in HOARD with your likes, and only the
+folders are read.
 
 The two programs stay in step both ways:
 

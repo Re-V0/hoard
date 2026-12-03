@@ -34,6 +34,24 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.7.8" date="2026-12-03">
+      <description>
+        <p>Fixes from a review of the whole code:</p>
+        <ul>
+          <li>Copies of pictures in B.LAIR_QT's library are recognised by
+          their file's hash, without the CLIP add-on too; so are copies from
+          yande.re and Konachan.</li>
+          <li>While B.LAIR_QT's library is missing, its pictures and your
+          likes of them are kept instead of forgotten.</li>
+          <li>The feed no longer compares every suggestion with the whole
+          library each time it is shown.</li>
+          <li>"Similar" with the CLIP add-on off says when a picture has
+          nothing to be compared by.</li>
+          <li>Searching the sites for a description says when a chosen site
+          is unknown.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.7.7" date="2026-12-03">
       <description>
         <p>Copies of the same picture from other sites are caught a little

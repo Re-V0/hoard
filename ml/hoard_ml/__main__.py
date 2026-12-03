@@ -31,6 +31,8 @@
   fetch-described TEXT [--source NAME]...
                                  candidates for a description: the tags
                                  closest to it, searched on the sites
+  mark-copies                    suggestions that are the same picture as
+                                 another, marked (train does it too)
   train                          the tag network, the pictures in tag space,
                                  the taste model and the interests
   capabilities                   whether the CLIP add-on can run here
@@ -67,18 +69,25 @@ def cmd_import(args, db):
         blairqt = paths.blairqt_library()  # by hand, with no arguments
     else:
         blairqt = None
+    missing = False
     if blairqt is not None and not blairqt.exists():
         if not folders:
             # Exit code 2, so the window knows to ask for a folder instead.
             print(f"B.LAIR_QT's library is not at {blairqt}; point to a folder of pictures with --folder DIR")
             sys.exit(2)
         print(f"B.LAIR_QT's library is not at {blairqt}; only the folders")
-        blairqt = None
+        blairqt, missing = None, True
     if blairqt is None and not folders:
         print("no library: neither B.LAIR_QT's nor a folder")
         sys.exit(2)
 
     covered = set()
+    if missing:
+        # Wanted but not there (moved, a drive not mounted): what came from
+        # it is kept, with its verdicts, until it is back - only files that
+        # are gone are forgotten.
+        covered = {path for (path,) in db.execute(
+            "SELECT local_path FROM images WHERE kind = 'library' AND source != 'folder' AND local_path IS NOT NULL")}
     if blairqt is not None:
         added, skipped, covered = library.import_blairqt_seen(db, blairqt, exclude)
         print(f"added {added} images from B.LAIR_QT's library ({skipped} skipped: videos, missing or excluded)")
@@ -207,19 +216,31 @@ def cmd_embed(args, db):
     print(f"embedded {done} images, {failed} unreadable")
 
 
-def cmd_fetch(args, db):
+def chosen_sites(names) -> list:
+    """The sites named (Danbooru without a name); one not known is said, and
+    with none known there is nothing to do."""
     from . import boorus
     from . import sources as sites
-    ratings = {r.strip() for r in args.ratings.split(",")}
     known = sites.all_sources()
     chosen = []
-    for name in args.source or [boorus.SITE]:
+    for name in names or [boorus.SITE]:
         try:
             chosen.append(sites.find(name, known))
         except sites.SourceError as error:
             print(error)
     if not chosen:
         sys.exit("no site to search")
+    return chosen
+
+
+def ratings_of(text: str) -> set[str]:
+    return {r.strip() for r in text.split(",") if r.strip()}
+
+
+def cmd_fetch(args, db):
+    from . import boorus
+    ratings = ratings_of(args.ratings)
+    chosen = chosen_sites(args.source)
 
     own = {t.lower() for t in args.block or []}
 
@@ -240,10 +261,10 @@ def cmd_fetch_described(args, db):
     """Pictures for a description from the sites: the tags HOARD knows that
     say most nearly the same, searched for."""
     from . import boorus, clip_text
-    from . import sources as sites
     if not clip_text.vocab_path().exists():
         print("the tokenizer vocabulary is missing; run: python3 -m hoard_ml fetch-vocab")
         sys.exit(3)
+    chosen = chosen_sites(args.source)
     counts = Counter(t for (tags,) in db.execute("SELECT tags FROM images") for t in tags.split())
     vocabulary = sorted(t for t, n in counts.items() if n >= 2 and not clip_text.META_TAGS.match(t))
     if not vocabulary:
@@ -256,9 +277,7 @@ def cmd_fetch_described(args, db):
     own = {t.lower() for t in args.block or []}
     tags = clip_text.closest_tags(description, vectors, args.tags, own | library.blairqt_blacklist(""))
     print(f"“{args.text}” is closest to: " + ", ".join(tags))
-    known = sites.all_sources()
-    chosen = [s for name in args.source or [boorus.SITE] for s in known if s.name == name]
-    added = boorus.fetch_candidates(db, 0, args.per_query, set(args.ratings.split(",")),
+    added = boorus.fetch_candidates(db, 0, args.per_query, ratings_of(args.ratings),
                                     lambda name: library.blairqt_blacklist(name) | own, chosen,
                                     searches=clip_text.searches_for(tags, args.queries))
     print(f"added {added} candidates; run embed next")
@@ -325,9 +344,7 @@ def cmd_train(args, db):
     vectors = tagnet.picture_vectors(db)
     print(f"{len(vectors)} pictures in tag space")
     train_taste(db, pindb.TAG_MODEL, vectors)
-    copies = mark_duplicates(db)
-    if copies:
-        print(f"{copies} suggestions are the same picture as another (from another site): left out")
+    cmd_mark_copies(args, db)
     # Taste on CLIP's vectors (HOARD before 0.6) is not read any more.
     db.execute("DELETE FROM taste WHERE model != ?", (pindb.TAG_MODEL,))
     db.execute("DELETE FROM clusters WHERE model != ?", (pindb.TAG_MODEL,))
@@ -337,12 +354,22 @@ def cmd_train(args, db):
 DUPLICATE_LIKENESS = 0.92
 
 
+def cmd_mark_copies(args, db):
+    """Copies among the suggestions, without training: after pictures were
+    added (an import, a search on the sites)."""
+    copies = mark_duplicates(db)
+    if copies:
+        print(f"{copies} suggestions are the same picture as another (from another site): left out")
+
+
 def mark_duplicates(db) -> int:
     """Suggestions that are the same picture as one kept or an earlier
     suggestion - the same post copied from site to site - get duplicate_of:
     by the hash most boorus name files by, and, with CLIP's vectors, by look
     (cosine >= 0.92). What is kept comes first, then what is liked, then what
-    is hidden - its copies stay off the board with it - then the oldest."""
+    is hidden - its copies stay off the board with it - then the oldest.
+    Every suggestion compared gets 0 when it is no copy, so that the window
+    need not compare it again; a newer one has none (NULL)."""
     from . import boorus
     rows = db.execute(
         "SELECT images.id, images.kind, COALESCE(feedback.verdict, 0), images.file_url, images.local_path"
@@ -377,7 +404,8 @@ def mark_duplicates(db) -> int:
             originals[len(original_ids)] = x
             original_ids.append(image_id)
     # Worked out first, so that the database is locked for the writing alone.
-    db.execute("UPDATE images SET duplicate_of = NULL WHERE duplicate_of IS NOT NULL")
+    db.execute("UPDATE images SET duplicate_of = CASE WHEN kind = 'candidate' THEN 0 END"
+               " WHERE duplicate_of IS NOT NULL OR kind = 'candidate'")
     db.executemany("UPDATE images SET duplicate_of = ? WHERE id = ?", [(o, i) for i, o in marks.items()])
     db.commit()
     return len(marks)
@@ -558,6 +586,8 @@ def main(argv=None):
     p.add_argument("--top", type=int, default=0, help="also list the best matching pictures")
     p.set_defaults(run=cmd_describe)
     sub.add_parser("train").set_defaults(run=cmd_train)
+    sub.add_parser("mark-copies", help="mark suggestions that are copies, without training").set_defaults(
+        run=cmd_mark_copies)
     sub.add_parser("capabilities", help="whether the CLIP add-on can run here").set_defaults(run=cmd_capabilities)
     sub.add_parser("status").set_defaults(run=cmd_status)
     args = parser.parse_args(argv)

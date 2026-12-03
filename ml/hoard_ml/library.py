@@ -60,23 +60,27 @@ def import_blairqt_seen(db, library: Path | None = None, exclude=()) -> tuple[in
     added = skipped = 0
     seen = set()
     try:
+        # The file's address names it by its hash on most sites: what tells a
+        # copy from another site without CLIP. Older libraries may lack it.
+        columns = {row[1] for row in source.execute("PRAGMA table_info(posts)")}
+        address = "file_url" if "file_url" in columns else "NULL"
         rows = source.execute(
-            "SELECT source, post_id, file_path, post_page_url, tags, rating FROM posts ORDER BY id").fetchall()
+            f"SELECT source, post_id, file_path, post_page_url, tags, rating, {address} FROM posts ORDER BY id").fetchall()
     finally:
         source.close()
-    for site, post_id, file_path, post_url, tags, rating in rows:
+    for site, post_id, file_path, post_url, tags, rating, file_url in rows:
         if not is_image(file_path) or not Path(file_path).exists() or under(file_path, exclude):
             skipped += 1
             continue
         seen.add(file_path)
         if pindb.add_image(db, kind="library", source=site, post_id=post_id, local_path=file_path,
-                           post_url=post_url, tags=tags or "", rating=rating or ""):
+                           post_url=post_url, tags=tags or "", rating=rating or "", file_url=file_url or None):
             added += 1
         elif promote(db, site, post_id, file_path):
             # Downloaded in B.LAIR_QT while it was a candidate here.
             added += 1
         else:
-            adopt(db, site, post_id, file_path, post_url, tags or "", rating or "")
+            adopt(db, site, post_id, file_path, post_url, tags or "", rating or "", file_url or "")
     db.commit()
     return added, skipped, seen
 
@@ -91,14 +95,19 @@ def promote(db, site: str, post_id: str, file_path: str) -> bool:
     return cursor.rowcount > 0
 
 
-def adopt(db, site: str, post_id: str, file_path: str, post_url: str, tags: str, rating: str) -> None:
+def adopt(db, site: str, post_id: str, file_path: str, post_url: str, tags: str, rating: str,
+          file_url: str = "") -> None:
     """What B.LAIR_QT says of a picture known already: one first found in a
     folder gets its site, post and tags; one B.LAIR_QT has moved keeps its
-    verdict under its new place."""
+    verdict under its new place; one imported before HOARD kept addresses
+    gets its file's."""
     db.execute("UPDATE images SET source = ?, post_id = ?, post_url = ?, tags = ?, rating = ?, guessed_tags = ''"
                " WHERE local_path = ? AND source = 'folder'"
                " AND NOT EXISTS (SELECT 1 FROM images AS other WHERE other.source = ? AND other.post_id = ?)",
                (site, post_id, post_url, tags, rating, file_path, site, post_id))
+    if file_url:
+        db.execute("UPDATE images SET file_url = ? WHERE kind = 'library' AND source = ? AND post_id = ?"
+                   " AND (file_url IS NULL OR file_url = '')", (file_url, site, post_id))
     row = db.execute("SELECT id, local_path FROM images WHERE kind = 'library' AND source = ? AND post_id = ?",
                      (site, post_id)).fetchone()
     if row and row[1] != file_path and not (row[1] and Path(row[1]).exists()):
