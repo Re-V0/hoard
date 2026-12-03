@@ -26,7 +26,7 @@ Danbooru's counts, which stand in for every site and are kept for a month
 
 Boorus copy each other's posts. A post whose file HOARD already has - the
 same MD5 or SHA-1 most boorus name files by - is not added, and training
-marks the rest of the copies: by look with the CLIP add-on (cosine ≥ 0.95),
+marks the rest of the copies: by look with the CLIP add-on (cosine ≥ 0.92),
 by that hash without it. What you keep or liked counts as the original,
 then the oldest suggestion. Copies stay off every view.
 

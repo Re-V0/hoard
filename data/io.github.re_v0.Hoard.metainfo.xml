@@ -34,6 +34,13 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.7.7" date="2026-12-03">
+      <description>
+        <p>Copies of the same picture from other sites are caught a little
+        more eagerly: two pictures count as one from a CLIP likeness of 0.92,
+        was 0.95.</p>
+      </description>
+    </release>
     <release version="0.7.6" date="2026-12-02">
       <description>
         <p>Now and then HOARD asks whether you would buy its author a coffee:
