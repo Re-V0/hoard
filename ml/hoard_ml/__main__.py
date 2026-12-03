@@ -334,14 +334,14 @@ def cmd_train(args, db):
     db.commit()
 
 
-DUPLICATE_LIKENESS = 0.95
+DUPLICATE_LIKENESS = 0.92
 
 
 def mark_duplicates(db) -> int:
     """Suggestions that are the same picture as one kept or an earlier
     suggestion - the same post copied from site to site - get duplicate_of:
     by the hash most boorus name files by, and, with CLIP's vectors, by look
-    (cosine >= 0.95). What is kept comes first, then what is liked, then what
+    (cosine >= 0.92). What is kept comes first, then what is liked, then what
     is hidden - its copies stay off the board with it - then the oldest."""
     from . import boorus
     rows = db.execute(

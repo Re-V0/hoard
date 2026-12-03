@@ -61,7 +61,7 @@ struct FeedInput {
     // (pins' clipRow), when the add-on made them: two pictures with the same
     // tags are not the same picture.
     const Matrix *duplicates = nullptr;
-    float duplicateThreshold = 0.95f;
+    float duplicateThreshold = 0.92f;
     // Every n-th place goes to something the model is less sure about, so
     // the feed does not close in on what it already knows. 0 turns it off.
     int exploreEvery = 5;
