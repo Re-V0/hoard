@@ -686,7 +686,9 @@ class Saving(TempEnv):
         self.assertEqual(path.read_bytes(), b"PNG bytes")
         self.assertFalse(list(self.folder.glob("*.part")))
         posts, tags = self.blairqt_rows()
-        self.assertEqual(posts, [("Danbooru", "77", str(path), "cat smoking", 640, "https://danbooru.donmai.us/posts/77")])
+        # Into B.LAIR_QT's library as Qt writes a path ("/" on Windows too).
+        self.assertEqual(posts, [("Danbooru", "77", paths.qt_text(path), "cat smoking", 640,
+                                  "https://danbooru.donmai.us/posts/77")])
         self.assertEqual(tags, ["cat", "smoking"])
         row = self.db.execute("SELECT kind, local_path, tags FROM images WHERE id = ?", (self.candidate,)).fetchone()
         self.assertEqual(tuple(row), ("library", str(path), "cat smoking"))
@@ -1374,7 +1376,8 @@ class LibraryCorners(TempEnv):
             cli.cmd_import(mock.Mock(**args), self.db)
 
     def blairqt_with(self, file_path):
-        path = self.dir / "library #1?.sqlite3"  # characters an address gives a meaning
+        # Characters an address gives a meaning ("?" is no file name on Windows).
+        path = self.dir / ("library #1%.sqlite3" if os.name == "nt" else "library #1?.sqlite3")
         fresh = not path.exists()
         con = sqlite3.connect(path)
         if fresh:

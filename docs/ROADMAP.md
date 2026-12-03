@@ -26,6 +26,8 @@ Still to do:
 
 - Python is not in the zip: the user installs it and `numpy pillow`.
   An embeddable Python inside would spare that.
-- Built and tested on Linux only so far: the `windows` job has not run
-  yet, and no real Windows desktop has started it.
+- Built, tested and started on a Windows 11 virtual machine (MSVC 2022,
+  Qt 6.8.3, Python 3.12): every test passes, the packaged hoard.exe finds
+  B.LAIR_QT's library and runs the Python half. The `windows` job on
+  GitHub has not run yet.
 - A code-signing certificate for hoard.exe is a separate, later question.
