@@ -69,6 +69,17 @@ def file_text(path) -> str:
     return ntpath.normpath(text) if windows() else text
 
 
+def real_file_text(path) -> str:
+    """file_text() of where a path leads: links followed and, on Windows,
+    short names ("RUNNER~1") written out. A picture found in a folder and
+    the same picture named by B.LAIR_QT another way are then one."""
+    try:
+        path = Path(path).resolve()
+    except (OSError, RuntimeError):  # a loop of links: kept as it is named
+        pass
+    return file_text(path)
+
+
 def qt_text(path) -> str:
     """A file's path as B.LAIR_QT stores it: on Windows with "/", as Qt
     writes it."""

@@ -70,7 +70,7 @@ def import_blairqt_seen(db, library: Path | None = None, exclude=()) -> tuple[in
     finally:
         source.close()
     for site, post_id, file_path, post_url, tags, rating, file_url in rows:
-        file_path = paths.file_text(file_path)
+        file_path = paths.real_file_text(file_path)
         if not is_image(file_path) or not Path(file_path).exists() or under(file_path, exclude):
             skipped += 1
             continue
@@ -188,7 +188,7 @@ def import_folder(db, folder: Path, exclude=(), seen: set[str] | None = None) ->
             path = Path(root) / name
             if name.startswith(".") or not is_image(path):
                 continue
-            file_path = paths.file_text(path.resolve())
+            file_path = paths.real_file_text(path)
             if seen is not None:
                 seen.add(file_path)
             if pindb.add_image(db, kind="library", source="folder", local_path=file_path):

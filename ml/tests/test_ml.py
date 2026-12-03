@@ -54,7 +54,8 @@ class TempEnv(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name)
+        # Where it leads: Windows may name it short ("RUNNER~1").
+        self.dir = Path(self.tmp.name).resolve()
         self.env = mock.patch.dict(os.environ, {"HOARD_DB": str(self.dir / "hoard.sqlite3"),
                                                 "HOARD_CACHE": str(self.dir / "cache"),
                                                 # Nothing of the real HOARD or B.LAIR_QT.
@@ -1388,6 +1389,21 @@ class LibraryCorners(TempEnv):
         con.commit()
         con.close()
         return path
+
+    @unittest.skipIf(os.name == "nt", "a symbolic link needs an administrator on Windows")
+    def test_a_picture_named_two_ways_is_one(self):
+        # B.LAIR_QT names it through a link (or, on Windows, by a short
+        # name); the folder is imported by where it is.
+        folder = self.dir / "pics"
+        folder.mkdir()
+        Image.new("RGB", (8, 8)).save(folder / "Danbooru_5.png")
+        (self.dir / "link").symlink_to(folder)
+        self.run_import(folder=[str(folder)])
+        blairqt = self.blairqt_with(self.dir / "link" / "Danbooru_5.png")
+        for _ in range(2):
+            self.run_import(folder=[str(folder)], blairqt=str(blairqt))
+            self.assertEqual(self.rows(), [("Danbooru", "5", "cat hat")])
+        self.assertEqual(self.rows("local_path"), [(paths.file_text(folder / "Danbooru_5.png"),)])
 
     @unittest.skipIf(os.name == "nt", "a symbolic link needs an administrator on Windows")
     def test_a_folder_reached_by_a_link_stays(self):
