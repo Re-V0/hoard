@@ -118,6 +118,7 @@ Site credentials are stored locally in plaintext with restricted permissions. Py
 - [How it works](docs/how-it-works.md)
 - [What goes over the network](docs/network.md)
 - [Development](docs/development.md)
+- [Goals](docs/ROADMAP.md)
 
 ## Support
 
