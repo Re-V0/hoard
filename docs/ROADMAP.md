@@ -29,5 +29,5 @@ Still to do:
 - Built, tested and started on a Windows 11 virtual machine (MSVC 2022,
   Qt 6.8.3, Python 3.12): every test passes, the packaged hoard.exe finds
   B.LAIR_QT's library and runs the Python half. The `windows` job on
-  GitHub has not run yet.
+  GitHub passes too (build, tests, zip, its check).
 - A code-signing certificate for hoard.exe is a separate, later question.
