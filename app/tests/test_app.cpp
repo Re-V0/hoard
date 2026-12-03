@@ -581,6 +581,18 @@ void testLibrarySource()
     QFile::remove(Library::settingsPath());
     check("the Python half is found", QFileInfo(Library::mlDirectory() + QStringLiteral("/hoard_ml/__main__.py")).isFile(),
           Library::mlDirectory());
+    qputenv("HOARD_PYTHON", "/opt/my/python");
+    check("HOARD_PYTHON names the interpreter", Library::pythonCommand() == QStringList{QStringLiteral("/opt/my/python")});
+    qunsetenv("HOARD_PYTHON");
+#ifdef Q_OS_WIN
+    check("on Windows python.org's launcher comes first, asked for Python 3",
+          QStandardPaths::findExecutable(QStringLiteral("py")).isEmpty()
+              || Library::pythonCommand().value(1) == QLatin1String("-3"),
+          Library::pythonCommand().join(QLatin1Char(' ')));
+#else
+    check("elsewhere python3", QFileInfo(Library::pythonCommand().value(0)).fileName().startsWith(QLatin1String("python")),
+          Library::pythonCommand().join(QLatin1Char(' ')));
+#endif
 
     QTemporaryDir dir;
     const QString path = dir.filePath(QStringLiteral("hoard.sqlite3"));

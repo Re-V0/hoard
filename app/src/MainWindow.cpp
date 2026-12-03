@@ -976,9 +976,11 @@ bool MainWindow::startDescriber()
         m_describer->deleteLater();
         m_describer = nullptr;
     });
-    m_log->appendPlainText(QStringLiteral("$ python3 -m hoard_ml describe --serve"));
-    m_describer->start(QStringLiteral("python3"),
-                       {QStringLiteral("-m"), QStringLiteral("hoard_ml"), QStringLiteral("describe"), QStringLiteral("--serve")});
+    const QStringList python = Library::pythonCommand();
+    const QStringList arguments = python.mid(1)
+        + QStringList{QStringLiteral("-m"), QStringLiteral("hoard_ml"), QStringLiteral("describe"), QStringLiteral("--serve")};
+    m_log->appendPlainText(QStringLiteral("$ ") + (QStringList{python.first()} + arguments).join(QLatin1Char(' ')));
+    m_describer->start(python.first(), arguments);
     if (!m_describer->waitForStarted(5000)) {
         m_log->appendPlainText(tr("python3 could not be started: %1").arg(m_describer->errorString()));
         m_describer->deleteLater();
@@ -1425,7 +1427,15 @@ QProcessEnvironment MainWindow::pythonEnvironment() const
     // The Python half writes into the database this window reads.
     env.insert(QStringLiteral("HOARD_DB"), m_databasePath);
     env.insert(QStringLiteral("HOARD_CACHE"), Library::cacheDirectory());
+    // The rest of where things are, as the window finds them: on Windows
+    // Python's own guesses (XDG folders) would be wrong.
+    env.insert(QStringLiteral("HOARD_CONFIG"), QFileInfo(Library::customSitesPath()).absolutePath());
+    env.insert(QStringLiteral("HOARD_BLAIRQT"), Library::blairqtDataFolder());
     env.insert(QStringLiteral("PYTHONUNBUFFERED"), QStringLiteral("1"));
+    // The window reads and writes UTF-8; Windows' Python would otherwise
+    // speak the console's code page on a pipe.
+    env.insert(QStringLiteral("PYTHONUTF8"), QStringLiteral("1"));
+    env.insert(QStringLiteral("PYTHONIOENCODING"), QStringLiteral("utf-8"));
     return env;
 }
 
@@ -1518,8 +1528,11 @@ void MainWindow::runNext(int laneIndex)
         if (!m_lanes[laneIndex].process)
             runNext(laneIndex);
     });
-    m_log->appendPlainText(QStringLiteral("$ python3 -m hoard_ml ") + job.arguments.join(QLatin1Char(' ')));
+    const QStringList python = Library::pythonCommand();
+    const QStringList arguments = python.mid(1) + QStringList{QStringLiteral("-m"), QStringLiteral("hoard_ml")}
+        + job.arguments;
+    m_log->appendPlainText(QStringLiteral("$ ") + (QStringList{python.first()} + arguments).join(QLatin1Char(' ')));
     if (!keepsTheView(job.arguments))
         statusBar()->showMessage(tr("Python: %1…").arg(job.arguments.value(0)));
-    process->start(QStringLiteral("python3"), QStringList{QStringLiteral("-m"), QStringLiteral("hoard_ml")} + job.arguments);
+    process->start(python.first(), arguments);
 }

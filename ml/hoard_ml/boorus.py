@@ -273,7 +273,7 @@ def save_preview(url: str, source: str, post_id: str, headers: dict | None = Non
             raise OSError(f"not a picture: {type(error).__name__}") from error
         partial = target.with_suffix(".part")
         picture.save(partial, "JPEG", quality=85)
-        partial.rename(target)
+        partial.replace(target)  # rename() fails on Windows when target exists
     with Image.open(target) as image:
         return target, image.width, image.height
 

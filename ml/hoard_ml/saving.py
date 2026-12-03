@@ -92,7 +92,7 @@ def download(url: str, target: Path, source: str = "") -> None:
         if data.lstrip()[:1] in (b"", b"<", b"{"):
             raise SaveError("the site sent a page instead of the picture")
         partial.write_bytes(data)
-        partial.rename(target)
+        partial.replace(target)  # rename() fails on Windows when target exists
     finally:
         partial.unlink(missing_ok=True)
 
@@ -114,7 +114,7 @@ def original(db, image_id: int) -> Path:
 def blairqt_row(info: dict, path: Path) -> dict:
     meta = info["meta"]
     return {
-        "source": info["source"], "post_id": str(info["post_id"]), "file_path": str(path),
+        "source": info["source"], "post_id": str(info["post_id"]), "file_path": paths.qt_text(path),
         "file_url": info["file_url"] or "", "preview_url": meta.get("preview_url", ""),
         "rating": info["extra"].get("rating", info["rating"] or ""), "score": int(meta.get("score") or 0),
         "width": int(meta.get("width") or 0), "height": int(meta.get("height") or 0),
@@ -142,7 +142,7 @@ def known_in_blairqt(path: Path, source: str, post_id: str) -> str | None:
         for (file_path,) in con.execute("SELECT file_path FROM posts WHERE source = ? AND post_id = ?",
                                         (source, post_id)):
             if Path(file_path).exists():
-                return file_path
+                return paths.file_text(file_path)
     finally:
         con.close()
     return None
@@ -219,12 +219,13 @@ def save(db, image_id: int, folder: Path, blairqt: Path | None) -> tuple[Path, b
         register_in_blairqt(blairqt, blairqt_row(info, path))
         registered = True
 
-    update = {"id": image_id, "path": str(path), "file_url": info["file_url"], "meta": json.dumps(info["meta"])}
+    update = {"id": image_id, "path": paths.file_text(path), "file_url": info["file_url"],
+              "meta": json.dumps(info["meta"])}
     sets = "kind = 'library', local_path = :path, file_url = :file_url, meta = :meta"
     if info["extra"]:
         update |= {"tags": info["extra"]["tags"], "rating": info["extra"]["rating"]}
         sets += ", tags = :tags, rating = :rating"
-    _make_room(db, image_id, str(path))
+    _make_room(db, image_id, paths.file_text(path))
     db.execute(f"UPDATE images SET {sets} WHERE id = :id", update)
     db.commit()
     return path, registered

@@ -37,9 +37,10 @@ def under(path: str | Path, folders) -> bool:
     the names given or by where symbolic links lead."""
     if not folders:
         return False
-    texts = {os.path.abspath(str(path)), os.path.realpath(str(path))}
+    # normcase: Windows' names are the same in either case and either slash.
+    texts = {os.path.normcase(p) for p in (os.path.abspath(str(path)), os.path.realpath(str(path)))}
     for folder in folders:
-        for root in {os.path.abspath(str(folder)), os.path.realpath(str(folder))}:
+        for root in {os.path.normcase(p) for p in (os.path.abspath(str(folder)), os.path.realpath(str(folder)))}:
             if any(text == root or text.startswith(root.rstrip(os.sep) + os.sep) for text in texts):
                 return True
     return False
@@ -69,6 +70,7 @@ def import_blairqt_seen(db, library: Path | None = None, exclude=()) -> tuple[in
     finally:
         source.close()
     for site, post_id, file_path, post_url, tags, rating, file_url in rows:
+        file_path = paths.file_text(file_path)
         if not is_image(file_path) or not Path(file_path).exists() or under(file_path, exclude):
             skipped += 1
             continue
@@ -110,8 +112,17 @@ def adopt(db, site: str, post_id: str, file_path: str, post_url: str, tags: str,
                    " AND (file_url IS NULL OR file_url = '')", (file_url, site, post_id))
     row = db.execute("SELECT id, local_path FROM images WHERE kind = 'library' AND source = ? AND post_id = ?",
                      (site, post_id)).fetchone()
-    if row and row[1] != file_path and not (row[1] and Path(row[1]).exists()):
+    if row and row[1] != file_path and (not (row[1] and Path(row[1]).exists()) or _same_file(row[1], file_path)):
+        # Moved, or the same file written another way ("//", "\\"): kept as
+        # B.LAIR_QT has it now, so that it counts as covered by it.
         db.execute("UPDATE OR IGNORE images SET local_path = ? WHERE id = ?", (file_path, row[0]))
+
+
+def _same_file(a: str, b: str) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
 
 
 def shown_size(image: Image.Image) -> tuple[int, int]:
@@ -177,7 +188,7 @@ def import_folder(db, folder: Path, exclude=(), seen: set[str] | None = None) ->
             path = Path(root) / name
             if name.startswith(".") or not is_image(path):
                 continue
-            file_path = str(path.resolve())
+            file_path = paths.file_text(path.resolve())
             if seen is not None:
                 seen.add(file_path)
             if pindb.add_image(db, kind="library", source="folder", local_path=file_path):
@@ -226,11 +237,44 @@ def _qsettings_list(value: str) -> list[str]:
     return [p for p in (_ini_unescape(p.strip()) for p in parts) if p]
 
 
-def blairqt_blacklist(source: str, settings: Path | None = None) -> set[str]:
-    """B.LAIR_QT's global blacklist plus the one for this source."""
-    settings = Path(settings) if settings else paths.blairqt_settings()
-    if not settings.exists():
-        return set()
+def _registry_list(value) -> list[str]:
+    """A QStringList as QSettings keeps it in the Windows registry: a
+    REG_MULTI_SZ, or one REG_SZ (empty: "@Invalid()")."""
+    if isinstance(value, (list, tuple)):
+        return [str(v) for v in value if str(v)]
+    if isinstance(value, str) and value and value != "@Invalid()":
+        return [value]
+    return []
+
+
+def _blairqt_registry(winreg=None) -> tuple[list[str], dict[str, list[str]]]:
+    """B.LAIR_QT's blacklists where it keeps them on Windows:
+    HKEY_CURRENT_USER\\Software\\blairqt\\blairqt (QSettings' native format)."""
+    if winreg is None:
+        import winreg
+    base = "Software\\blairqt\\blairqt\\"
+    every, per_source = [], {}
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, base + "blacklist") as key:
+            every = _registry_list(winreg.QueryValueEx(key, "global")[0])
+    except OSError:
+        pass
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, base + "blacklistPerSource") as key:
+            index = 0
+            while True:
+                try:
+                    name, value, _ = winreg.EnumValue(key, index)
+                except OSError:
+                    break
+                per_source[name] = _registry_list(value)
+                index += 1
+    except OSError:
+        pass
+    return every, per_source
+
+
+def _blairqt_ini(settings: Path) -> tuple[list[str], dict[str, list[str]]]:
     parser = configparser.RawConfigParser(strict=False, delimiters=("=",))
     parser.optionxform = str
     try:
@@ -238,13 +282,27 @@ def blairqt_blacklist(source: str, settings: Path | None = None) -> set[str]:
     except (configparser.Error, OSError, UnicodeDecodeError) as error:
         # Going on without it would fetch what the user blocks.
         raise ValueError(f"B.LAIR_QT's settings cannot be read ({settings}): {error}") from error
-    tags = set()
-    if parser.has_option("blacklist", "global"):
-        tags |= set(_qsettings_list(parser.get("blacklist", "global")))
+    every = _qsettings_list(parser.get("blacklist", "global")) if parser.has_option("blacklist", "global") else []
+    per_source = {}
     if parser.has_section("blacklistPerSource"):
-        for key, value in parser.items("blacklistPerSource"):
-            # B.LAIR_QT percent-encodes a site's name, and QSettings the key.
-            once = urllib.parse.unquote(key)
-            if source in (key, once, urllib.parse.unquote(once)):
-                tags |= set(_qsettings_list(value))
+        per_source = {key: _qsettings_list(value) for key, value in parser.items("blacklistPerSource")}
+    return every, per_source
+
+
+def blairqt_blacklist(source: str, settings: Path | None = None, winreg=None) -> set[str]:
+    """B.LAIR_QT's global blacklist plus the one for this source: from its
+    settings file, or on Windows from the registry."""
+    settings = Path(settings) if settings else paths.blairqt_settings()
+    if settings is None:
+        every, per_source = _blairqt_registry(winreg)
+    elif settings.exists():
+        every, per_source = _blairqt_ini(settings)
+    else:
+        return set()
+    tags = set(every)
+    for key, value in per_source.items():
+        # B.LAIR_QT percent-encodes a site's name, and QSettings the key.
+        once = urllib.parse.unquote(key)
+        if source in (key, once, urllib.parse.unquote(once)):
+            tags |= set(value)
     return {t.lower() for t in tags}

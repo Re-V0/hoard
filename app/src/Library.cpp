@@ -96,8 +96,7 @@ QJsonObject readObject(const QString &path)
 // B.LAIR_QT's settings: read only (QSettings writes back only what changed).
 QString blairqtSetting(const QString &key)
 {
-    const QSettings blairqt(blairqtSettings(), QSettings::IniFormat);
-    return blairqt.value(key).toString();
+    return openBlairqtSettings()->value(key).toString();
 }
 
 struct RoleEntry {
@@ -174,11 +173,38 @@ QString blairqtBase(QStandardPaths::StandardLocation location, const char *hostV
 
 QString blairqtData()
 {
+#ifdef Q_OS_WIN
+    // B.LAIR_QT's own AppDataLocation: %APPDATA%\blairqt\blairqt.
+    if (!QStandardPaths::isTestModeEnabled()) {
+        QString roaming = qEnvironmentVariable("APPDATA");
+        if (roaming.isEmpty())
+            roaming = QDir::homePath() + QStringLiteral("/AppData/Roaming");
+        return QDir::fromNativeSeparators(roaming) + QStringLiteral("/blairqt/blairqt");
+    }
+#endif
     return blairqtBase(QStandardPaths::GenericDataLocation, "HOST_XDG_DATA_HOME", QStringLiteral("data"))
         + QStringLiteral("/blairqt/blairqt");
 }
 
 } // namespace
+
+QString blairqtDataFolder()
+{
+    return blairqtData();
+}
+
+std::unique_ptr<QSettings> openBlairqtSettings(const QString &path)
+{
+    if (!path.isEmpty())
+        return std::make_unique<QSettings>(path, QSettings::IniFormat);
+#ifdef Q_OS_WIN
+    if (!QStandardPaths::isTestModeEnabled()) {
+        return std::make_unique<QSettings>(QSettings::NativeFormat, QSettings::UserScope, QStringLiteral("blairqt"),
+                                           QStringLiteral("blairqt"));
+    }
+#endif
+    return std::make_unique<QSettings>(blairqtSettings(), QSettings::IniFormat);
+}
 
 QString blairqtDatabase()
 {
@@ -229,11 +255,37 @@ QString mlDirectory()
     if (!override.isEmpty())
         return override;
     // Installed: <prefix>/bin/hoard and <prefix>/share/hoard/ml.
-    const QString installed = QDir(QCoreApplication::applicationDirPath())
-                                  .absoluteFilePath(QStringLiteral("../share/hoard/ml"));
-    if (QFileInfo(installed + QStringLiteral("/hoard_ml/__main__.py")).isFile())
-        return QDir::cleanPath(installed);
+    // Installed: <prefix>/bin/hoard and <prefix>/share/hoard/ml; on
+    // Windows, the unpacked zip: hoard.exe with ml\ beside it.
+    const QDir binary(QCoreApplication::applicationDirPath());
+    for (const QString &relative : {QStringLiteral("../share/hoard/ml"), QStringLiteral("ml")}) {
+        const QString installed = binary.absoluteFilePath(relative);
+        if (QFileInfo(installed + QStringLiteral("/hoard_ml/__main__.py")).isFile())
+            return QDir::cleanPath(installed);
+    }
     return QStringLiteral(HOARD_ML_DIR);
+}
+
+QStringList pythonCommand()
+{
+    const QString overridden = qEnvironmentVariable("HOARD_PYTHON");
+    if (!overridden.isEmpty())
+        return {overridden};
+#ifdef Q_OS_WIN
+    const QString launcher = QStandardPaths::findExecutable(QStringLiteral("py"));
+    if (!launcher.isEmpty())
+        return {launcher, QStringLiteral("-3")};
+    const QStringList names{QStringLiteral("python"), QStringLiteral("python3")};
+#else
+    const QStringList names{QStringLiteral("python3"), QStringLiteral("python")};
+#endif
+    for (const QString &name : names) {
+        const QString found = QStandardPaths::findExecutable(name);
+        if (!found.isEmpty())
+            return {found};
+    }
+    // Not found: starting it fails, and the ML log says so.
+    return {names.first()};
 }
 
 // --- the library -----------------------------------------------------------
@@ -527,7 +579,8 @@ ClipState clipState()
     // Whether python3 can import them, without importing them (PyTorch takes
     // a second to load).
     QProcess python;
-    python.start(QStringLiteral("python3"), {QStringLiteral("-c"),
+    const QStringList command = pythonCommand();
+    python.start(command.first(), command.mid(1) + QStringList{QStringLiteral("-c"),
         QStringLiteral("import importlib.util as u; print(bool(u.find_spec('torch')), bool(u.find_spec('regex')))")});
     if (python.waitForFinished(10000)) {
         const QStringList answer = QString::fromUtf8(python.readAllStandardOutput()).split(QLatin1Char(' '));
