@@ -896,8 +896,12 @@ void testSites()
         QFile file(Library::customSitesPath());
         check("the sites file opens", file.open(QIODevice::ReadOnly));
         const QJsonObject entry = QJsonDocument::fromJson(file.readAll()).array().first().toObject();
+#ifndef Q_OS_WIN
+        // On Windows the file is in the user's own profile; NTFS has no
+        // group and other bits for Qt to report.
         check("the keys in it are for the user alone",
               (file.permissions() & (QFile::ReadGroup | QFile::WriteGroup | QFile::ReadOther | QFile::WriteOther)) == QFile::Permissions{});
+#endif
         check("under B.LAIR_QT's names", entry.value(QStringLiteral("userId")) == QLatin1String("me")
                   && entry.value(QStringLiteral("apiKey")) == QLatin1String("secret"));
     }
@@ -1347,8 +1351,10 @@ void testQueue()
     window.askForFolder = []() { return QString(); };
     auto lines = [&ran]() {
         QFile file(ran);
-        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts)
-                                              : QStringList();
+        // Text mode: Windows' Python ends the lines with "\r\n".
+        return file.open(QIODevice::ReadOnly | QIODevice::Text)
+            ? QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts)
+            : QStringList();
     };
     window.runPython({{QStringLiteral("embed")}, {QStringLiteral("train")}}, false);
     waitFor(10000, [&lines]() { return lines().size() >= 2; });
