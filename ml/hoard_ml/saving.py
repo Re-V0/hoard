@@ -142,7 +142,7 @@ def known_in_blairqt(path: Path, source: str, post_id: str) -> str | None:
         for (file_path,) in con.execute("SELECT file_path FROM posts WHERE source = ? AND post_id = ?",
                                         (source, post_id)):
             if Path(file_path).exists():
-                return paths.file_text(file_path)
+                return paths.real_file_text(file_path)
     finally:
         con.close()
     return None
