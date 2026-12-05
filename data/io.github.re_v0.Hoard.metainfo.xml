@@ -34,6 +34,13 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="0.8.1" date="2026-12-05">
+      <description>
+        <p>HOARD speaks Simplified Chinese and Japanese: chosen under
+        Language, or taken from the system. Traditional Chinese stays
+        English.</p>
+      </description>
+    </release>
     <release version="0.8.0" date="2026-12-03">
       <description>
         <p>HOARD runs on Windows: a portable zip, with Python 3 from
