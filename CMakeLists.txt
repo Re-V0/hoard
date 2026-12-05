@@ -34,7 +34,7 @@ target_include_directories(hoard_core PUBLIC app/src)
 # refreshes the .ts files from the code - but rewrites every line of them;
 # they are formatted by hand.
 set(HOARD_TS_FILES app/translations/hoard_pl.ts app/translations/hoard_de.ts app/translations/hoard_da.ts
-                   app/translations/hoard_ru.ts)
+                   app/translations/hoard_ru.ts app/translations/hoard_zh_CN.ts app/translations/hoard_ja.ts)
 # Qt 6.4 (Ubuntu 24.04) has no PLURALS_TS_FILE; it only matters to lupdate.
 if(Qt6_VERSION VERSION_LESS 6.7)
     list(APPEND HOARD_TS_FILES app/translations/hoard_en.ts)

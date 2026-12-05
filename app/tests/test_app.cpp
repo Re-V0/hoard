@@ -1584,7 +1584,9 @@ void testTranslations()
     const QList<QPair<const char *, QString>> about{{"pl", QStringLiteral("O programie HOARD")},
                                                     {"de", QStringLiteral("Über HOARD")},
                                                     {"da", QStringLiteral("Om HOARD")},
-                                                    {"ru", QStringLiteral("О программе HOARD")}};
+                                                    {"ru", QStringLiteral("О программе HOARD")},
+                                                    {"zh_CN", QStringLiteral("关于 HOARD")},
+                                                    {"ja", QStringLiteral("HOARD について")}};
     for (const auto &[code, text] : about) {
         QTranslator translator;
         const bool loaded = translator.load(QStringLiteral(":/i18n/hoard_%1.qm").arg(QLatin1String(code)));
@@ -1600,6 +1602,27 @@ void testTranslations()
     check("Russian loads", russian.load(QStringLiteral(":/i18n/hoard_ru.qm")));
     check("and Russian ones", russian.translate("MainWindow", "%n picture(s)", nullptr, 21) == QStringLiteral("%n изображение"),
           russian.translate("MainWindow", "%n picture(s)", nullptr, 21));
+    QTranslator chinese;
+    check("Simplified Chinese loads by its locale, as the program loads it",
+          chinese.load(QLocale(QStringLiteral("zh_CN")), QStringLiteral("hoard"), QStringLiteral("_"), QStringLiteral(":/i18n"))
+              && chinese.translate("MainWindow", "%n picture(s)", nullptr, 5) == QStringLiteral("%n 张图片"),
+          chinese.translate("MainWindow", "%n picture(s)", nullptr, 5));
+    QTranslator japanese;
+    check("so does Japanese",
+          japanese.load(QLocale(QStringLiteral("ja")), QStringLiteral("hoard"), QStringLiteral("_"), QStringLiteral(":/i18n"))
+              && japanese.translate("MainWindow", "%n picture(s)", nullptr, 1) == QStringLiteral("%n 枚の画像"),
+          japanese.translate("MainWindow", "%n picture(s)", nullptr, 1));
+    using Library::languageFor;
+    check("the system's language: the first HOARD speaks",
+          languageFor({QStringLiteral("fr-FR"), QStringLiteral("de-DE"), QStringLiteral("en-US")}) == QLatin1String("de")
+              && languageFor({QStringLiteral("ja-JP")}) == QLatin1String("ja")
+              && languageFor({QStringLiteral("fr-FR")}).isEmpty());
+    check("Chinese is Simplified Chinese only",
+          languageFor({QStringLiteral("zh-Hans-CN")}) == QLatin1String("zh_CN")
+              && languageFor({QStringLiteral("zh-CN")}) == QLatin1String("zh_CN")
+              && languageFor({QStringLiteral("zh_SG")}) == QLatin1String("zh_CN")
+              && languageFor({QStringLiteral("zh-Hant-TW"), QStringLiteral("ja-JP")}) == QLatin1String("ja")
+              && languageFor({QStringLiteral("zh-HK")}).isEmpty());
     QTranslator english;
     check("English gets its plurals", english.load(QStringLiteral(":/i18n/hoard_en.qm"))
               && english.translate("MainWindow", "%n picture(s)", nullptr, 1) == QLatin1String("%n picture"));
