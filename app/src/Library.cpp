@@ -16,6 +16,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QRegularExpression>
 #include <QObject>
 #include <QPalette>
 #include <QProcess>
@@ -720,7 +721,33 @@ QVector<QPair<QString, QString>> languages()
             {QStringLiteral("pl"), QStringLiteral("Polski")},
             {QStringLiteral("de"), QStringLiteral("Deutsch")},
             {QStringLiteral("da"), QStringLiteral("Dansk")},
-            {QStringLiteral("ru"), QStringLiteral("Русский")}};
+            {QStringLiteral("ru"), QStringLiteral("Русский")},
+            {QStringLiteral("zh_CN"), QStringLiteral("简体中文")},
+            {QStringLiteral("ja"), QStringLiteral("日本語")}};
+}
+
+QString languageFor(const QStringList &uiLanguages)
+{
+    for (const QString &ui : uiLanguages) {
+        const QStringList parts = ui.split(QRegularExpression(QStringLiteral("[-_]")));
+        QString code = parts.first().toLower();
+        if (code == QLatin1String("zh")) {
+            // Simplified Chinese only: Traditional (Taiwan, Hong Kong, Macao)
+            // is another script, better left in English than misread.
+            const bool traditional = parts.contains(QLatin1String("Hant"), Qt::CaseInsensitive)
+                || parts.contains(QLatin1String("TW"), Qt::CaseInsensitive)
+                || parts.contains(QLatin1String("HK"), Qt::CaseInsensitive)
+                || parts.contains(QLatin1String("MO"), Qt::CaseInsensitive);
+            if (traditional)
+                continue;
+            code = QStringLiteral("zh_CN");
+        }
+        for (const auto &[known, name] : languages()) {
+            if (known == code)
+                return code;
+        }
+    }
+    return {};
 }
 
 QString effectiveLanguage()
@@ -733,14 +760,8 @@ QString effectiveLanguage()
             return code;
     }
     // The system's first language HOARD speaks; English otherwise.
-    for (const QString &ui : QLocale::system().uiLanguages()) {
-        const QString code = ui.section(QLatin1Char('-'), 0, 0).section(QLatin1Char('_'), 0, 0).toLower();
-        for (const auto &[known, name] : languages()) {
-            if (known == code)
-                return code;
-        }
-    }
-    return QStringLiteral("en");
+    const QString system = languageFor(QLocale::system().uiLanguages());
+    return system.isEmpty() ? QStringLiteral("en") : system;
 }
 
 } // namespace Library

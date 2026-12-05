@@ -50,7 +50,7 @@ tag and installs it.
 
 ## Translations
 
-English is in the code; `app/translations/hoard_{pl,de,da,ru}.ts`
+English is in the code; `app/translations/hoard_{pl,de,da,ru,zh_CN,ja}.ts`
 hold the others and `hoard_en.ts` only the English plurals. The files are
 formatted by hand: add entries by hand too, as `update_translations` (lupdate)
 would rewrite every line.

@@ -158,12 +158,15 @@ QStringList themeNames();
 void applyTheme();
 
 // The language of the interface: "" follows the system, "blairqt" follows
-// B.LAIR_QT, else a code ("en", "pl", "de", "da", "ru").
+// B.LAIR_QT, else a code ("en", "pl", "de", "da", "ru", "zh_CN", "ja").
 QString language();
 void setLanguage(const QString &code);
 // The code actually used: B.LAIR_QT's or the system's resolved.
 QString effectiveLanguage();
 // The languages HOARD speaks, as {code, its own name for itself}.
 QVector<QPair<QString, QString>> languages();
+// The first of a system's languages ("zh-Hans-CN", "pl-PL"...) HOARD
+// speaks, as its code; "" for none.
+QString languageFor(const QStringList &uiLanguages);
 
 } // namespace Library

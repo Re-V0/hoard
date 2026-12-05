@@ -66,7 +66,8 @@ board, on every site.
 
 Under ☰: [the library and the sites](library-and-sites.md), the theme - the system's,
 B.LAIR_QT's own, or one of B.LAIR_QT's twenty - and the language: English,
-Polish, German, Danish or Russian, as the system, as B.LAIR_QT, or chosen -
+Polish, German, Danish, Russian, Simplified Chinese or Japanese, as the
+system, as B.LAIR_QT, or chosen -
 it changes at once, in a new window where the old one was.
 
 The status bar says how good the taste model is: how often it tells a kept
